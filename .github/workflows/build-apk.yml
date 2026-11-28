@@ -651,17 +651,12 @@ jobs:
           }
 
           Kotlin
-
-
-                }
-
-Kotlin
-@Composable
-fun ClockPreview(
-state: com.example.clock.ClockUiState
-) {
-    val accent = Color(state.digitalColor.argb)
-    val face = state.selectedFace
+          @Composable
+          fun ClockPreview(
+        state: com.example.clock.ClockUiState
+       ) {
+       val accent = Color(state.digitalColor.argb)
+       val face = state.selectedFace
 
     val time = formatTime(
         state.hour,
