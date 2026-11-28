@@ -650,114 +650,270 @@ jobs:
               }
           }
 
-          @Composable
-          fun ClockPreview(
-              state:
-                  com.example.clock.ClockUiState
-          ) {
+          Kotlin
 
-              val accent =
-                  Color(
-                      state.digitalColor.argb
-                  )
 
-              val time =
-                  formatTime(
-                      state.hour,
-                      state.minute,
-                      state.is24HourFormat
-                  )
+                }
 
-              Box(
-                  modifier =
-                      Modifier
-                          .size(300.dp)
-                          .clip(
-                              RoundedCornerShape(
-                                  36.dp
-                              )
-                          )
-                          .background(
-                              Brush.radialGradient(
-                                  listOf(
-                                      Color(0xFF273449),
-                                      Color(0xFF070B12)
-                                  )
-                              )
-                          ),
+Kotlin
+@Composable
+fun ClockPreview(
+state: com.example.clock.ClockUiState
+) {
+    val accent = Color(state.digitalColor.argb)
+    val face = state.selectedFace
 
-                  contentAlignment =
-                      Alignment.Center
-              ) {
+    val time = formatTime(
+        state.hour,
+        state.minute,
+        state.is24HourFormat
+    )
 
-                  if (state.selectedFace.isDigital) {
+    Box(
+        modifier = Modifier
+            .size(300.dp)
+            .clip(RoundedCornerShape(36.dp))
+            .background(Color(0xFF05070B)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val cx = size.width / 2f
+            val cy = size.height * 0.40f
+            val radius = size.minDimension * 0.32f
+            val center = Offset(cx, cy)
 
-                      Column(
-                          horizontalAlignment =
-                              Alignment.CenterHorizontally
-                      ) {
+            when (face) {
+                ClockFaceType.OBSIDIAN_ANALOG -> {
+                    drawCircle(
+                        Brush.radialGradient(
+                            listOf(
+                                Color(0xFF596575),
+                                Color(0xFF111820),
+                                Color(0xFF020305)
+                            ),
+                            center,
+                            radius
+                        ),
+                        radius,
+                        center
+                    )
+                    drawCircle(
+                        Color(0xFFCBD5E1),
+                        radius,
+                        center,
+                        style = Stroke(6f)
+                    )
+                }
 
-                          Text(
-                              text = time,
-                              color = accent,
-                              fontSize = 46.sp,
-                              fontWeight =
-                                  FontWeight.Black
-                          )
+                ClockFaceType.CHROME_ANALOG -> {
+                    drawCircle(
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White,
+                                Color(0xFF667788),
+                                Color(0xFFE5EAF0),
+                                Color(0xFF303A46)
+                            )
+                        ),
+                        radius,
+                        center
+                    )
+                    drawCircle(
+                        Color(0xFF101820),
+                        radius * 0.88f,
+                        center
+                    )
+                    drawCircle(
+                        Color.White,
+                        radius,
+                        center,
+                        style = Stroke(9f)
+                    )
+                }
 
-                          Text(
-                              text =
-                                  state.dateText,
-                              color =
-                                  Color.White.copy(
-                                      alpha = 0.9f
-                                  ),
-                              fontSize = 13.sp,
-                              fontWeight =
-                                  FontWeight.Bold
-                          )
-                      }
+                ClockFaceType.GLASS_NEON_DIGITAL -> {
+                    drawRoundRect(
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFF123B50),
+                                Color(0xFF06101D),
+                                Color(0xFF17445B)
+                            )
+                        ),
+                        topLeft = Offset(
+                            cx - radius * 1.15f,
+                            cy - radius * 0.75f
+                        ),
+                        size = androidx.compose.ui.geometry.Size(
+                            radius * 2.3f,
+                            radius * 1.5f
+                        )
+                    )
+                    drawRoundRect(
+                        accent,
+                        topLeft = Offset(
+                            cx - radius * 1.15f,
+                            cy - radius * 0.75f
+                        ),
+                        size = androidx.compose.ui.geometry.Size(
+                            radius * 2.3f,
+                            radius * 1.5f
+                        ),
+                        style = Stroke(5f)
+                    )
+                }
 
-                  } else {
+                ClockFaceType.SCULPTED_DIGITAL -> {
+                    drawRoundRect(
+                        Color(0xFF343B47),
+                        topLeft = Offset(
+                            cx - radius * 1.15f,
+                            cy - radius * 0.75f
+                        ),
+                        size = androidx.compose.ui.geometry.Size(
+                            radius * 2.3f,
+                            radius * 1.5f
+                        )
+                    )
+                    drawRoundRect(
+                        Color(0xFF080B10),
+                        topLeft = Offset(
+                            cx - radius,
+                            cy - radius * 0.60f
+                        ),
+                        size = androidx.compose.ui.geometry.Size(
+                            radius * 2f,
+                            radius * 1.2f
+                        ),
+                        style = Stroke(7f)
+                    )
+                }
 
-                      Column(
-                          horizontalAlignment =
-                              Alignment.CenterHorizontally
-                      ) {
+                ClockFaceType.AURORA_HYBRID -> {
+                    drawCircle(
+                        Brush.sweepGradient(
+                            listOf(
+                                Color(0xFF00E5FF),
+                                Color(0xFF8A2BE2),
+                                Color(0xFF00E676),
+                                Color(0xFF00E5FF)
+                            ),
+                            center
+                        ),
+                        radius,
+                        center
+                    )
+                    drawCircle(
+                        Color(0xFF07101C),
+                        radius * 0.88f,
+                        center
+                    )
+                }
+            }
 
-                          Text(
-                              text =
-                                  state.selectedFace.title,
-                              color =
-                                  Color.White,
-                              fontSize = 15.sp,
-                              fontWeight =
-                                  FontWeight.Bold
-                          )
+            if (!face.isDigital) {
+                for (i in 0 until 60) {
+                    val angle = Math.toRadians(
+                        i * 6.0 - 90.0
+                    )
+                    val outer = radius * 0.86f
+                    val inner = if (i % 5 == 0) {
+                        radius * 0.70f
+                    } else {
+                        radius * 0.79f
+                    }
 
-                          Spacer(
-                              Modifier.height(8.dp)
-                          )
+                    val tickColor =
+                        if (face == ClockFaceType.CHROME_ANALOG)
+                            Color.White
+                        else
+                            accent
 
-                          Text(
-                              text = time,
-                              color = accent,
-                              fontSize = 34.sp,
-                              fontWeight =
-                                  FontWeight.Black
-                          )
+                    drawLine(
+                        tickColor,
+                        Offset(
+                            cx + cos(angle).toFloat() * inner,
+                            cy + sin(angle).toFloat() * inner
+                        ),
+                        Offset(
+                            cx + cos(angle).toFloat() * outer,
+                            cy + sin(angle).toFloat() * outer
+                        ),
+                        strokeWidth =
+                            if (i % 5 == 0) 5f else 2f
+                    )
+                }
 
-                          Text(
-                              text =
-                                  state.dateText,
-                              color =
-                                  Color.White,
-                              fontSize = 12.sp
-                          )
-                      }
-                  }
-              }
-          }
+                val hourAngle =
+                    (state.hour % 12 + state.minute / 60f) *
+                        30f - 90f
+
+                val minuteAngle =
+                    state.minute * 6f - 90f
+
+                fun hand(
+                    angle: Float,
+                    length: Float,
+                    width: Float
+                ) {
+                    val rad = Math.toRadians(
+                        angle.toDouble()
+                    )
+                    drawLine(
+                        Color.White,
+                        center,
+                        Offset(
+                            cx + cos(rad).toFloat() *
+                                radius * length,
+                            cy + sin(rad).toFloat() *
+                                radius * length
+                        ),
+                        strokeWidth = width,
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                hand(hourAngle, 0.45f, 9f)
+                hand(minuteAngle, 0.68f, 5f)
+
+                drawCircle(
+                    accent,
+                    radius * 0.07f,
+                    center
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = face.title,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                text = time,
+                color = accent,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Black
+            )
+
+            Text(
+                text = state.dateText,
+                color = Color.White,
+                fontSize = 12.sp
+            )
+        }
+    }
+}
 
           fun formatTime(
               hour24: Int,
