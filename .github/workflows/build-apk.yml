@@ -178,6 +178,12 @@ jobs:
                   0xFFFFAB00
               )
           }
+          data class ClockState(
+              val dateLabel: String = "",
+              val hours: String = "12",
+              val minutes: String = "00",
+              val seconds: String = "00"
+          )
 
           data class ClockUiState(
               val selectedFace: ClockFaceType =
@@ -838,10 +844,14 @@ jobs:
 
               companion object {
 
+                  fun updateAll(context: Context) {
+                      refreshAllWidgets(context)
+                  }
+
                   fun refreshAllWidgets(
                       context: Context
                   ) {
-
+        
                       val manager =
                           AppWidgetManager
                               .getInstance(
