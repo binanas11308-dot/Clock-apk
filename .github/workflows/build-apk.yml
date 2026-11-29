@@ -89,6 +89,8 @@ jobs:
 
       - name: Create 5 Clock Face system
         shell: bash
+      - name: Create 5 Clock Face system
+        shell: bash
         run: |
           set -e
           BASE="ClockApp_Full/app/src/main"
