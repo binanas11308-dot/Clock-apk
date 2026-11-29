@@ -650,10 +650,9 @@ jobs:
               }
           }
 
-          Kotlin
 
-@Composable
-fun ClockPreview(
+          @Composable
+          fun ClockPreview(
     state: com.example.clock.ClockUiState
 ) {
     val accent = Color(state.digitalColor.argb)
