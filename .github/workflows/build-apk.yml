@@ -114,6 +114,7 @@ jobs:
           BASE="ClockApp_Full/app/src/main"
           JAVA="com/example"
           JAVA_DIR="$BASE/java/$JAVA"
+
           mkdir -p "$JAVA_DIR/clock"
           mkdir -p "$JAVA_DIR/widget"
           mkdir -p "$JAVA_DIR/ui"
