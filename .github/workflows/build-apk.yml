@@ -83,6 +83,30 @@ jobs:
           test -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
           echo "Android project files verified."
 
+      - name: Align Java and Kotlin JVM targets to 17
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$PROJECT_DIR/app/build.gradle.kts" <<'PYCODE'
+          from pathlib import Path
+          import re
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text()
+
+          if "compileOptions" not in source:
+              block = "\n    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }\n"
+              source = re.sub(r'(android\s*\{)', lambda m: m.group(1) + block, source, count=1)
+
+          if "kotlinOptions" not in source and "compilerOptions" not in source:
+              block = "\n    kotlinOptions {\n        jvmTarget = \"17\"\n    }\n"
+              source = re.sub(r'(android\s*\{)', lambda m: m.group(1) + block, source, count=1)
+
+          path.write_text(source)
+          print("Java and Kotlin JVM targets are aligned to 17")
+          PYCODE
+
       - name: Build Debug APK
         shell: bash
         run: |
