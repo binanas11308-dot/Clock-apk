@@ -107,7 +107,7 @@ jobs:
 
           echo "JVM 17 configuration applied."
       - name: Create 5 Clock Face system
-        shell: bash
+        shell: BASE="ClockApp_Full/app/src/main"
         run: |
           set -e
 
