@@ -42,11 +42,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      
       - name: Fix JVM 17
         shell: bash
         run: |
           set -e
-
           GRADLE_FILE="ClockApp_Full/app/build.gradle.kts"
 
           if [ ! -f "$GRADLE_FILE" ]; then
@@ -60,30 +60,11 @@ jobs:
           p = Path("ClockApp_Full/app/build.gradle.kts")
           s = p.read_text()
 
-          s = s.replace(
-              'JavaVersion.VERSION_1_8',
-              'JavaVersion.VERSION_17'
-          )
-
-          s = s.replace(
-              'JavaVersion.VERSION_11',
-              'JavaVersion.VERSION_17'
-          )
-
-          s = s.replace(
-              'jvmTarget = "1.8"',
-              'jvmTarget = "17"'
-          )
-
-          s = s.replace(
-              'jvmTarget = "8"',
-              'jvmTarget = "17"'
-          )
-
-          s = s.replace(
-              'jvmTarget = "11"',
-              'jvmTarget = "17"'
-          )
+          s = s.replace('JavaVersion.VERSION_1_8', 'JavaVersion.VERSION_17')
+          s = s.replace('JavaVersion.VERSION_11', 'JavaVersion.VERSION_17')
+          s = s.replace('jvmTarget = "1.8"', 'jvmTarget = "17"')
+          s = s.replace('jvmTarget = "8"', 'jvmTarget = "17"')
+          s = s.replace('jvmTarget = "11"', 'jvmTarget = "17"')
 
           if 'sourceCompatibility = JavaVersion.VERSION_17' not in s:
               s += '''
@@ -105,6 +86,24 @@ jobs:
           p.write_text(s)
           PY
 
+          echo "JVM 17 configuration applied."
+
+      - name: Create 5 Clock Face system
+        shell: bash
+        run: |
+          set -e
+          BASE="ClockApp_Full/app/src/main"
+          JAVA="com/example"
+          JAVA_DIR="$BASE/java/$JAVA"
+
+          mkdir -p "$JAVA_DIR/clock"
+          mkdir -p "$JAVA_DIR/widget"
+          mkdir -p "$JAVA_DIR/ui"
+          mkdir -p "$BASE/res/layout"
+          mkdir -p "$BASE/res/drawable"
+          mkdir -p "$BASE/res/drawable-v24"
+          # -------------------------------
+      
           echo "JVM 17 configuration applied."
           - name: Create 5 Clock Face system
         shell: bash
