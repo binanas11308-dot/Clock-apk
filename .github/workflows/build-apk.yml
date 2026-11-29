@@ -12,9 +12,16 @@ jobs:
 
     steps:
 
+      # ---------------------------------------------------------
+      # 1. CHECKOUT
+      # ---------------------------------------------------------
       - name: Checkout repository
         uses: actions/checkout@v4
 
+
+      # ---------------------------------------------------------
+      # 2. EXTRACT PROJECT ZIP
+      # ---------------------------------------------------------
       - name: Extract project ZIP
         shell: bash
         run: |
@@ -22,70 +29,59 @@ jobs:
 
           if [ -d "ClockApp_Full" ]; then
             echo "ClockApp_Full already exists."
-          else
-            ZIP_FILE=$(find . -maxdepth 3 -type f -name "*.zip" | head -n 1)
-
-            if [ -z "$ZIP_FILE" ]; then
-              echo "ERROR: No project ZIP found."
-              exit 1
-            fi
-
-            echo "Extracting: $ZIP_FILE"
-            unzip -o "$ZIP_FILE"
-
-            if [ ! -d "ClockApp_Full" ]; then
-              FOUND=$(find . -type d -name "ClockApp_Full" | head -n 1)
-
-              if [ -n "$FOUND" ] && [ "$FOUND" != "./ClockApp_Full" ]; then
-                mv "$FOUND" "./ClockApp_Full"
-              fi
-            fi
+            exit 0
           fi
+
+          ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: No ClockApp ZIP found."
+            exit 1
+          fi
+
+          echo "Using ZIP: $ZIP_FILE"
+
+          unzip -o "$ZIP_FILE"
 
           if [ ! -d "ClockApp_Full" ]; then
-            echo "ERROR: ClockApp_Full not found."
+            echo "ERROR: ClockApp_Full directory not found after extraction."
             exit 1
           fi
 
-          if [ ! -f "ClockApp_Full/settings.gradle.kts" ]; then
-            echo "ERROR: settings.gradle.kts not found."
-            exit 1
-          fi
 
-          if [ ! -f "ClockApp_Full/build.gradle.kts" ]; then
-            echo "ERROR: build.gradle.kts not found."
-            exit 1
-          fi
-
-          if [ ! -f "ClockApp_Full/app/build.gradle.kts" ]; then
-            echo "ERROR: app/build.gradle.kts not found."
-            exit 1
-          fi
-
-          if [ ! -d "ClockApp_Full/app" ]; then
-            echo "ERROR: app folder not found."
-            exit 1
-          fi
-
-          echo "Project verified."
-
+      # ---------------------------------------------------------
+      # 3. JAVA 17
+      # ---------------------------------------------------------
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
+
+      # ---------------------------------------------------------
+      # 4. GRADLE 8.9
+      # ---------------------------------------------------------
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
+
+      # ---------------------------------------------------------
+      # 5. FIX JVM 17
+      # ---------------------------------------------------------
       - name: Fix JVM 17
         shell: bash
         run: |
           set -e
 
           GRADLE_FILE="ClockApp_Full/app/build.gradle.kts"
+
+          if [ ! -f "$GRADLE_FILE" ]; then
+            echo "ERROR: $GRADLE_FILE not found."
+            exit 1
+          fi
 
           python3 - "$GRADLE_FILE" <<'PY'
           import sys
@@ -116,48 +112,34 @@ jobs:
               'jvmTarget = "17"'
           )
 
-          if "compileOptions" in s:
-              s = re.sub(
-                  r'compileOptions\s*\{[^{}]*\}',
-                  '''compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }''',
-                  s,
-                  flags=re.S
-              )
-          else:
+          if "compileOptions" not in s:
               android_pos = s.find("android {")
+
               if android_pos >= 0:
                   insert_pos = s.find("{", android_pos) + 1
+
                   s = (
                       s[:insert_pos]
-                      + '''
-
+                      + """
+              
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
               }
-          '''
+          """
                       + s[insert_pos:]
                   )
 
           if "jvmToolchain(" not in s:
-              s += '''
+              s += """
 
           kotlin {
               jvmToolchain(17)
           }
-          '''
-          else:
-              s = re.sub(
-                  r'jvmToolchain\(\d+\)',
-                  'jvmToolchain(17)',
-                  s
-              )
+          """
 
           if "KotlinCompile" not in s:
-              s += '''
+              s += """
 
           tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
               compilerOptions {
@@ -166,1184 +148,35 @@ jobs:
                   )
               }
           }
-          '''
+          """
 
           with open(path, "w", encoding="utf-8") as f:
               f.write(s)
 
-          print("Java target = 17")
-          print("Kotlin target = 17")
-          print("JVM toolchain = 17")
+          print("JVM 17 configuration applied.")
           PY
 
           echo "===== build.gradle.kts ====="
           cat "$GRADLE_FILE"
 
-      - name: Create modern 3D Clock system
+
+      # ---------------------------------------------------------
+      # 6. CREATE / FIX CLOCK WIDGET PROVIDER
+      # ---------------------------------------------------------
+      - name: Fix Clock Widget Provider
         shell: bash
         run: |
           set -e
 
           BASE="ClockApp_Full/app/src/main"
-          JAVA_DIR="$BASE/java/com/example"
-          CLOCK_DIR="$JAVA_DIR/clock"
-          UI_DIR="$JAVA_DIR/ui"
-          WIDGET_DIR="$JAVA_DIR/widget"
+          JAVA_DIR="$BASE/java/com/example/widget"
 
-          mkdir -p "$CLOCK_DIR"
-          mkdir -p "$UI_DIR"
-          mkdir -p "$WIDGET_DIR"
-          mkdir -p "$BASE/res/layout"
-          mkdir -p "$BASE/res/drawable"
-          mkdir -p "$BASE/res/xml"
-          mkdir -p "$BASE/res/values"
+          mkdir -p "$JAVA_DIR"
 
-          # -------------------------------------------------
-          # ClockState.kt
-          # -------------------------------------------------
-
-          cat > "$CLOCK_DIR/ClockState.kt" <<'EOF'
-          package com.example.clock
-
-          enum class ClockFaceType(
-              val title: String,
-              val isDigital: Boolean
-          ) {
-              OBSIDIAN_ANALOG(
-                  "3D Obsidian",
-                  false
-              ),
-
-              CHROME_ANALOG(
-                  "3D Chrome",
-                  false
-              ),
-
-              GLASS_NEON_DIGITAL(
-                  "3D Glass Neon",
-                  true
-              ),
-
-              SCULPTED_DIGITAL(
-                  "3D Sculpted",
-                  true
-              ),
-
-              AURORA_HYBRID(
-                  "3D Aurora Hybrid",
-                  false
-              )
-          }
-
-          enum class DigitalAccentColor(
-              val label: String,
-              val argb: Long
-          ) {
-              CYAN(
-                  "Cyan",
-                  0xFF00E5FF
-              ),
-
-              EMERALD(
-                  "Emerald",
-                  0xFF00E676
-              ),
-
-              AMBER(
-                  "Amber",
-                  0xFFFFAB00
-              )
-          }
-
-          data class ClockUiState(
-              val selectedFace: ClockFaceType =
-                  ClockFaceType.OBSIDIAN_ANALOG,
-
-              val is24HourFormat: Boolean = false,
-
-              val digitalColor: DigitalAccentColor =
-                  DigitalAccentColor.CYAN,
-
-              val transparentBackground: Boolean = true,
-
-              val hour: Int = 0,
-
-              val minute: Int = 0,
-
-              val second: Int = 0,
-
-              val dateText: String = ""
-          )
-          EOF
-
-          # -------------------------------------------------
-          # ClockViewModel.kt
-          # -------------------------------------------------
-
-          cat > "$CLOCK_DIR/ClockViewModel.kt" <<'EOF'
-          package com.example.clock
-
-          import android.app.Application
-          import androidx.lifecycle.AndroidViewModel
-          import kotlinx.coroutines.flow.MutableStateFlow
-          import kotlinx.coroutines.flow.StateFlow
-          import kotlinx.coroutines.flow.asStateFlow
-          import java.text.SimpleDateFormat
-          import java.util.Calendar
-          import java.util.Locale
-
-          class ClockViewModel(
-              application: Application
-          ) : AndroidViewModel(application) {
-
-              private val prefs =
-                  application.getSharedPreferences(
-                      "clock_prefs",
-                      0
-                  )
-
-              private val _state =
-                  MutableStateFlow(
-                      ClockUiState(
-                          selectedFace = loadFace(),
-
-                          is24HourFormat =
-                              prefs.getBoolean(
-                                  "is_24_hour",
-                                  false
-                              ),
-
-                          digitalColor =
-                              loadDigitalColor(),
-
-                          transparentBackground =
-                              prefs.getBoolean(
-                                  "transparent_background",
-                                  true
-                              )
-                      )
-                  )
-
-              val state: StateFlow<ClockUiState> =
-                  _state.asStateFlow()
-
-              init {
-                  updateTime()
-
-                  Thread {
-                      while (!Thread.currentThread().isInterrupted) {
-                          try {
-                              Thread.sleep(1000)
-                              updateTime()
-                          } catch (_: InterruptedException) {
-                              break
-                          }
-                      }
-                  }.start()
-              }
-
-              private fun updateTime() {
-                  val now = Calendar.getInstance()
-
-                  _state.value =
-                      _state.value.copy(
-                          hour =
-                              now.get(
-                                  Calendar.HOUR_OF_DAY
-                              ),
-
-                          minute =
-                              now.get(
-                                  Calendar.MINUTE
-                              ),
-
-                          second =
-                              now.get(
-                                  Calendar.SECOND
-                              ),
-
-                          dateText =
-                              SimpleDateFormat(
-                                  "EEE, dd MMM yyyy",
-                                  Locale.getDefault()
-                              ).format(now.time)
-                      )
-              }
-
-              private fun loadFace():
-                  ClockFaceType {
-
-                  val value =
-                      prefs.getString(
-                          "selected_face",
-                          ClockFaceType.OBSIDIAN_ANALOG.name
-                      )
-
-                  return try {
-                      ClockFaceType.valueOf(
-                          value ?: ""
-                      )
-                  } catch (_: Exception) {
-                      ClockFaceType.OBSIDIAN_ANALOG
-                  }
-              }
-
-              private fun loadDigitalColor():
-                  DigitalAccentColor {
-
-                  val value =
-                      prefs.getString(
-                          "digital_color",
-                          DigitalAccentColor.CYAN.name
-                      )
-
-                  return try {
-                      DigitalAccentColor.valueOf(
-                          value ?: ""
-                      )
-                  } catch (_: Exception) {
-                      DigitalAccentColor.CYAN
-                  }
-              }
-
-              fun nextFace() {
-                  val faces =
-                      ClockFaceType.values()
-
-                  val current =
-                      faces.indexOf(
-                          _state.value.selectedFace
-                      )
-
-                  val next =
-                      faces[
-                          (current + 1) %
-                              faces.size
-                      ]
-
-                  saveFace(next)
-              }
-
-              fun previousFace() {
-                  val faces =
-                      ClockFaceType.values()
-
-                  val current =
-                      faces.indexOf(
-                          _state.value.selectedFace
-                      )
-
-                  val previous =
-                      faces[
-                          (current - 1 + faces.size) %
-                              faces.size
-                      ]
-
-                  saveFace(previous)
-              }
-
-              private fun saveFace(
-                  face: ClockFaceType
-              ) {
-                  prefs.edit()
-                      .putString(
-                          "selected_face",
-                          face.name
-                      )
-                      .apply()
-
-                  _state.value =
-                      _state.value.copy(
-                          selectedFace = face
-                      )
-              }
-
-              fun set24Hour(
-                  enabled: Boolean
-              ) {
-                  prefs.edit()
-                      .putBoolean(
-                          "is_24_hour",
-                          enabled
-                      )
-                      .apply()
-
-                  _state.value =
-                      _state.value.copy(
-                          is24HourFormat = enabled
-                      )
-              }
-
-              fun setTransparentBackground(
-                  enabled: Boolean
-              ) {
-                  prefs.edit()
-                      .putBoolean(
-                          "transparent_background",
-                          enabled
-                      )
-                      .apply()
-
-                  _state.value =
-                      _state.value.copy(
-                          transparentBackground = enabled
-                      )
-              }
-
-              fun setDigitalColor(
-                  color: DigitalAccentColor
-              ) {
-                  prefs.edit()
-                      .putString(
-                          "digital_color",
-                          color.name
-                      )
-                      .apply()
-
-                  _state.value =
-                      _state.value.copy(
-                          digitalColor = color
-                      )
-              }
-          }
-          EOF
-
-          # -------------------------------------------------
-          # MainActivity.kt
-          # -------------------------------------------------
-
-          cat > "$JAVA_DIR/MainActivity.kt" <<'EOF'
-          package com.example
-
-          import android.os.Bundle
-          import androidx.activity.ComponentActivity
-          import androidx.activity.compose.setContent
-          import androidx.activity.enableEdgeToEdge
-          import androidx.activity.viewModels
-          import androidx.compose.runtime.collectAsState
-          import androidx.compose.runtime.getValue
-          import com.example.clock.ClockViewModel
-          import com.example.ui.ClockScreen
-          import com.example.ui.theme.ClockTheme
-
-          class MainActivity : ComponentActivity() {
-
-              private val viewModel:
-                  ClockViewModel by viewModels()
-
-              override fun onCreate(
-                  savedInstanceState: Bundle?
-              ) {
-                  super.onCreate(
-                      savedInstanceState
-                  )
-
-                  enableEdgeToEdge()
-
-                  setContent {
-                      ClockTheme {
-                          val state by
-                              viewModel.state.collectAsState()
-
-                          ClockScreen(state)
-                      }
-                  }
-              }
-          }
-          EOF
-
-          # -------------------------------------------------
-          # ClockScreen.kt
-          # -------------------------------------------------
-
-          cat > "$UI_DIR/ClockScreen.kt" <<'EOF'
-          package com.example.ui
-
-          import androidx.compose.foundation.Canvas
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.horizontalScroll
-          import androidx.compose.foundation.layout.Arrangement
-          import androidx.compose.foundation.layout.Box
-          import androidx.compose.foundation.layout.Column
-          import androidx.compose.foundation.layout.Row
-          import androidx.compose.foundation.layout.Spacer
-          import androidx.compose.foundation.layout.fillMaxSize
-          import androidx.compose.foundation.layout.fillMaxWidth
-          import androidx.compose.foundation.layout.height
-          import androidx.compose.foundation.layout.padding
-          import androidx.compose.foundation.layout.size
-          import androidx.compose.foundation.rememberScrollState
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.material3.Button
-          import androidx.compose.material3.FilterChip
-          import androidx.compose.material3.Switch
-          import androidx.compose.material3.Text
-          import androidx.compose.runtime.Composable
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.geometry.Offset
-          import androidx.compose.ui.graphics.Brush
-          import androidx.compose.ui.graphics.Color
-          import androidx.compose.ui.graphics.StrokeCap
-          import androidx.compose.ui.graphics.drawscope.Stroke
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-          import com.example.clock.ClockFaceType
-          import com.example.clock.ClockUiState
-          import com.example.clock.ClockViewModel
-          import com.example.clock.DigitalAccentColor
-          import kotlin.math.cos
-          import kotlin.math.sin
-
-          @Composable
-          fun ClockScreen(
-              state: ClockUiState,
-              modifier: Modifier = Modifier
-          ) {
-              val vm =
-                  androidx.lifecycle.viewmodel.compose
-                      .viewModel<ClockViewModel>()
-
-              Column(
-                  modifier =
-                      modifier
-                          .fillMaxSize()
-                          .background(
-                              Color(0xFF03050A)
-                          )
-                          .padding(16.dp),
-
-                  horizontalAlignment =
-                      Alignment.CenterHorizontally
-              ) {
-
-                  Text(
-                      text = "3D CLOCK",
-                      color = Color.White,
-                      fontSize = 26.sp
-                  )
-
-                  Text(
-                      text =
-                          state.selectedFace.title,
-                      color =
-                          Color.LightGray,
-                      fontSize = 14.sp
-                  )
-
-                  Spacer(
-                      modifier =
-                          Modifier.height(12.dp)
-                  )
-
-                  ClockPreview(
-                      state = state
-                  )
-
-                  Spacer(
-                      modifier =
-                          Modifier.height(14.dp)
-                  )
-
-                  Row(
-                      modifier =
-                          Modifier.fillMaxWidth(),
-                      horizontalArrangement =
-                          Arrangement.SpaceEvenly
-                  ) {
-
-                      Button(
-                          onClick = {
-                              vm.previousFace()
-                          }
-                      ) {
-                          Text("‹ Previous")
-                      }
-
-                      Button(
-                          onClick = {
-                              vm.nextFace()
-                          }
-                      ) {
-                          Text("Next ›")
-                      }
-                  }
-
-                  Spacer(
-                      modifier =
-                          Modifier.height(8.dp)
-                  )
-
-                  SettingsPanel(
-                      state = state,
-                      vm = vm
-                  )
-              }
-          }
-
-          @Composable
-          private fun SettingsPanel(
-              state: ClockUiState,
-              vm: ClockViewModel
-          ) {
-              Column(
-                  modifier =
-                      Modifier
-                          .fillMaxWidth()
-                          .clip(
-                              RoundedCornerShape(20.dp)
-                          )
-                          .background(
-                              Color(0xFF10151E)
-                          )
-                          .padding(14.dp)
-              ) {
-
-                  Text(
-                      text = "⚙ Settings",
-                      color = Color.White,
-                      fontSize = 19.sp
-                  )
-
-                  Row(
-                      modifier =
-                          Modifier.fillMaxWidth(),
-                      verticalAlignment =
-                          Alignment.CenterVertically
-                  ) {
-
-                      Text(
-                          text = "24 Hour Format",
-                          color = Color.White,
-                          modifier =
-                              Modifier.weight(1f)
-                      )
-
-                      Switch(
-                          checked =
-                              state.is24HourFormat,
-
-                          onCheckedChange = {
-                              vm.set24Hour(it)
-                          }
-                      )
-                  }
-
-                  Row(
-                      modifier =
-                          Modifier.fillMaxWidth(),
-                      verticalAlignment =
-                          Alignment.CenterVertically
-                  ) {
-
-                      Text(
-                          text =
-                              "Transparent Widget",
-                          color = Color.White,
-                          modifier =
-                              Modifier.weight(1f)
-                      )
-
-                      Switch(
-                          checked =
-                              state.transparentBackground,
-
-                          onCheckedChange = {
-                              vm.setTransparentBackground(
-                                  it
-                              )
-                          }
-                      )
-                  }
-
-                  Text(
-                      text = "Digital Accent",
-                      color = Color.White,
-                      fontSize = 14.sp
-                  )
-
-                  Row(
-                      modifier =
-                          Modifier
-                              .fillMaxWidth()
-                              .horizontalScroll(
-                                  rememberScrollState()
-                              )
-                  ) {
-
-                      DigitalAccentColor
-                          .values()
-                          .forEach { color ->
-
-                              FilterChip(
-                                  selected =
-                                      state.digitalColor ==
-                                          color,
-
-                                  onClick = {
-                                      vm.setDigitalColor(
-                                          color
-                                      )
-                                  },
-
-                                  label = {
-                                      Text(
-                                          color.label
-                                      )
-                                  },
-
-                                  modifier =
-                                      Modifier.padding(
-                                          end = 6.dp
-                                      )
-                              )
-                          }
-                  }
-              }
-          }
-
-          @Composable
-          private fun ClockPreview(
-              state: ClockUiState
-          ) {
-              val accent =
-                  Color(
-                      state.digitalColor.argb
-                  )
-
-              val face =
-                  state.selectedFace
-
-              val hour12 =
-                  state.hour % 12
-
-              val hourAngle =
-                  (
-                      hour12 +
-                          state.minute / 60f
-                      ) * 30f - 90f
-
-              val minuteAngle =
-                  state.minute * 6f - 90f
-
-              val secondAngle =
-                  state.second * 6f - 90f
-
-              val time =
-                  if (state.is24HourFormat) {
-
-                      String.format(
-                          "%02d:%02d:%02d",
-                          state.hour,
-                          state.minute,
-                          state.second
-                      )
-
-                  } else {
-
-                      val h =
-                          if (hour12 == 0)
-                              12
-                          else
-                              hour12
-
-                      String.format(
-                          "%02d:%02d:%02d",
-                          h,
-                          state.minute,
-                          state.second
-                      )
-                  }
-
-              Box(
-                  modifier =
-                      Modifier
-                          .size(320.dp)
-                          .clip(
-                              RoundedCornerShape(
-                                  34.dp
-                              )
-                          )
-                          .background(
-                              Brush.verticalGradient(
-                                  listOf(
-                                      Color(0xFF111827),
-                                      Color(0xFF020409)
-                                  )
-                              )
-                          ),
-
-                  contentAlignment =
-                      Alignment.Center
-              ) {
-
-                  Canvas(
-                      modifier =
-                          Modifier.size(290.dp)
-                  ) {
-
-                      val center =
-                          Offset(
-                              size.width / 2f,
-                              size.height / 2f
-                          )
-
-                      val radius =
-                          size.minDimension / 2f
-
-                      drawCircle(
-                          brush =
-                              Brush.radialGradient(
-                                  listOf(
-                                      Color(0xFF4B5563),
-                                      Color(0xFF111827),
-                                      Color(0xFF020409)
-                                  )
-                              ),
-                          radius = radius
-                      )
-
-                      drawCircle(
-                          color = Color.Black,
-                          radius =
-                              radius * 0.92f
-                      )
-
-                      drawCircle(
-                          brush =
-                              Brush.radialGradient(
-                                  listOf(
-                                      Color(0xFF1F2937),
-                                      Color(0xFF05070B)
-                                  )
-                              ),
-                          radius =
-                              radius * 0.86f
-                      )
-
-                      when (face) {
-
-                          ClockFaceType.OBSIDIAN_ANALOG -> {
-
-                              drawCircle(
-                                  color =
-                                      Color(0xFF111827),
-                                  radius =
-                                      radius * 0.80f
-                              )
-
-                              for (i in 0 until 60) {
-
-                                  val angle =
-                                      Math.toRadians(
-                                          (
-                                              i * 6 - 90
-                                          ).toDouble()
-                                      )
-
-                                  val outer =
-                                      radius * 0.77f
-
-                                  val inner =
-                                      if (
-                                          i % 5 == 0
-                                      ) {
-                                          radius * 0.67f
-                                      } else {
-                                          radius * 0.72f
-                                      }
-
-                                  val p1 =
-                                      Offset(
-                                          center.x +
-                                              cos(
-                                                  angle
-                                              ).toFloat() *
-                                              outer,
-
-                                          center.y +
-                                              sin(
-                                                  angle
-                                              ).toFloat() *
-                                              outer
-                                      )
-
-                                  val p2 =
-                                      Offset(
-                                          center.x +
-                                              cos(
-                                                  angle
-                                              ).toFloat() *
-                                              inner,
-
-                                          center.y +
-                                              sin(
-                                                  angle
-                                              ).toFloat() *
-                                              inner
-                                      )
-
-                                  drawLine(
-                                      color =
-                                          if (
-                                              i % 5 == 0
-                                          ) {
-                                              Color.White
-                                          } else {
-                                              Color(
-                                                  0xFF64748B
-                                              )
-                                          },
-
-                                      start = p1,
-                                      end = p2,
-
-                                      strokeWidth =
-                                          if (
-                                              i % 5 == 0
-                                          ) {
-                                              5f
-                                          } else {
-                                              2f
-                                          }
-                                  )
-                              }
-                          }
-
-                          ClockFaceType.CHROME_ANALOG -> {
-
-                              drawCircle(
-                                  brush =
-                                      Brush.sweepGradient(
-                                          listOf(
-                                              Color(
-                                                  0xFFE5E7EB
-                                              ),
-                                              Color(
-                                                  0xFF475569
-                                              ),
-                                              Color.White,
-                                              Color(
-                                                  0xFF111827
-                                              ),
-                                              Color(
-                                                  0xFFE5E7EB
-                                              )
-                                          )
-                                      ),
-                                  radius =
-                                      radius * 0.82f,
-                                  style =
-                                      Stroke(
-                                          width = 18f
-                                      )
-                              )
-
-                              drawCircle(
-                                  color =
-                                      Color(
-                                          0xFF080B10
-                                      ),
-                                  radius =
-                                      radius * 0.70f
-                              )
-
-                              for (i in 0 until 12) {
-
-                                  val angle =
-                                      Math.toRadians(
-                                          (
-                                              i * 30 - 90
-                                          ).toDouble()
-                                      )
-
-                                  val p1 =
-                                      Offset(
-                                          center.x +
-                                              cos(
-                                                  angle
-                                              ).toFloat() *
-                                              radius *
-                                              0.63f,
-
-                                          center.y +
-                                              sin(
-                                                  angle
-                                              ).toFloat() *
-                                              radius *
-                                              0.63f
-                                      )
-
-                                  val p2 =
-                                      Offset(
-                                          center.x +
-                                              cos(
-                                                  angle
-                                              ).toFloat() *
-                                              radius *
-                                              0.54f,
-
-                                          center.y +
-                                              sin(
-                                                  angle
-                                              ).toFloat() *
-                                              radius *
-                                              0.54f
-                                      )
-
-                                  drawLine(
-                                      color =
-                                          Color.White,
-                                      start = p1,
-                                      end = p2,
-                                      strokeWidth = 7f
-                                  )
-                              }
-                          }
-
-                          ClockFaceType.GLASS_NEON_DIGITAL -> {
-
-                              drawCircle(
-                                  brush =
-                                      Brush.radialGradient(
-                                          listOf(
-                                              Color(
-                                                  0xFF062E3A
-                                              ),
-                                              Color(
-                                                  0xFF02080D
-                                              )
-                                          )
-                                      ),
-                                  radius =
-                                      radius * 0.80f
-                              )
-
-                              drawCircle(
-                                  color = accent,
-                                  radius =
-                                      radius * 0.72f,
-                                  style =
-                                      Stroke(
-                                          width = 5f
-                                      )
-                              )
-
-                              drawCircle(
-                                  color =
-                                      accent.copy(
-                                          alpha = 0.22f
-                                      ),
-                                  radius =
-                                      radius * 0.77f,
-                                  style =
-                                      Stroke(
-                                          width = 18f
-                                      )
-                              )
-                          }
-
-                          ClockFaceType.SCULPTED_DIGITAL -> {
-
-                              drawCircle(
-                                  brush =
-                                      Brush.radialGradient(
-                                          listOf(
-                                              Color(
-                                                  0xFF3F3F46
-                                              ),
-                                              Color(
-                                                  0xFF09090B
-                                              )
-                                          )
-                                      ),
-                                  radius =
-                                      radius * 0.80f
-                              )
-
-                              drawCircle(
-                                  color =
-                                      Color(
-                                          0xFF71717A
-                                      ),
-                                  radius =
-                                      radius * 0.70f,
-                                  style =
-                                      Stroke(
-                                          width = 4f
-                                      )
-                              )
-
-                              drawCircle(
-                                  color =
-                                      Color(
-                                          0xFF27272A
-                                      ),
-                                  radius =
-                                      radius * 0.60f
-                              )
-                          }
-
-                          ClockFaceType.AURORA_HYBRID -> {
-
-                              drawCircle(
-                                  brush =
-                                      Brush.radialGradient(
-                                          listOf(
-                                              Color(
-                                                  0xFF12372F
-                                              ),
-                                              Color(
-                                                  0xFF0B1726
-                                              ),
-                                              Color(
-                                                  0xFF020409
-                                              )
-                                          )
-                                      ),
-                                  radius =
-                                      radius * 0.82f
-                              )
-
-                              drawCircle(
-                                  brush =
-                                      Brush.sweepGradient(
-                                          listOf(
-                                              Color(
-                                                  0xFF00E5FF
-                                              ),
-                                              Color(
-                                                  0xFF00E676
-                                              ),
-                                              Color(
-                                                  0xFFFFAB00
-                                              ),
-                                              Color(
-                                                  0xFF00E5FF
-                                              )
-                                          )
-                                      ),
-                                  radius =
-                                      radius * 0.76f,
-                                  style =
-                                      Stroke(
-                                          width = 6f
-                                      )
-                              )
-                          }
-                      }
-
-                      if (!face.isDigital) {
-
-                          fun handEnd(
-                              angle: Float,
-                              length: Float
-                          ): Offset {
-
-                              val rad =
-                                  Math.toRadians(
-                                      angle.toDouble()
-                                  )
-
-                              return Offset(
-                                  center.x +
-                                      cos(
-                                          rad
-                                      ).toFloat() *
-                                      length,
-
-                                  center.y +
-                                      sin(
-                                          rad
-                                      ).toFloat() *
-                                      length
-                              )
-                          }
-
-                          drawLine(
-                              color = Color.White,
-                              start = center,
-                              end =
-                                  handEnd(
-                                      hourAngle,
-                                      radius * 0.42f
-                                  ),
-                              strokeWidth = 13f,
-                              cap =
-                                  StrokeCap.Round
-                          )
-
-                          drawLine(
-                              color = accent,
-                              start = center,
-                              end =
-                                  handEnd(
-                                      minuteAngle,
-                                      radius * 0.58f
-                                  ),
-                              strokeWidth = 9f,
-                              cap =
-                                  StrokeCap.Round
-                          )
-
-                          drawLine(
-                              color = Color.Red,
-                              start = center,
-                              end =
-                                  handEnd(
-                                      secondAngle,
-                                      radius * 0.66f
-                                  ),
-                              strokeWidth = 4f,
-                              cap =
-                                  StrokeCap.Round
-                          )
-
-                          drawCircle(
-                              color = accent,
-                              radius = 12f
-                          )
-                      }
-                  }
-
-                  Column(
-                      horizontalAlignment =
-                          Alignment.CenterHorizontally
-                  ) {
-
-                      if (face.isDigital) {
-                          Text(
-                              text = time,
-                              color = accent,
-                              fontSize = 31.sp
-                          )
-                      }
-
-                      Text(
-                          text = face.title,
-                          color = Color.White,
-                          fontSize = 12.sp
-                      )
-
-                      Text(
-                          text = state.dateText,
-                          color =
-                              Color.LightGray,
-                          fontSize = 10.sp
-                      )
-                  }
-              }
-          }
-          EOF
-
-          # -------------------------------------------------
-          # ClockWidgetProvider.kt
-          # -------------------------------------------------
-
-          cat > "$WIDGET_DIR/ClockWidgetProvider.kt" <<'EOF'
+          cat > "$JAVA_DIR/ClockWidgetProvider.kt" <<'EOF'
           package com.example.widget
 
+          import android.app.AlarmManager
           import android.app.PendingIntent
           import android.appwidget.AppWidgetManager
           import android.appwidget.AppWidgetProvider
@@ -1351,750 +184,703 @@ jobs:
           import android.content.Context
           import android.content.Intent
           import android.graphics.Color
+          import android.os.Build
           import android.widget.RemoteViews
           import com.example.MainActivity
           import com.example.R
-          import com.example.clock.ClockFaceType
           import java.text.SimpleDateFormat
           import java.util.Calendar
           import java.util.Locale
 
-          class ClockWidgetProvider :
-              AppWidgetProvider() {
+          class ClockWidgetProvider : AppWidgetProvider() {
 
-              override fun onUpdate(
-                  context: Context,
-                  manager: AppWidgetManager,
-                  ids: IntArray
-              ) {
-                  ids.forEach { id ->
-                      updateWidget(
-                          context,
-                          manager,
-                          id
-                      )
-                  }
-              }
+              companion object {
 
-              override fun onReceive(
-                  context: Context,
-                  intent: Intent
-              ) {
-                  super.onReceive(
-                      context,
-                      intent
-                  )
+                  const val ACTION_PREVIOUS =
+                      "CLOCK_PREVIOUS"
 
-                  when (intent.action) {
+                  const val ACTION_NEXT =
+                      "CLOCK_NEXT"
 
-                      "CLOCK_NEXT" -> {
-                          changeFace(
-                              context,
-                              1
-                          )
-                      }
+                  const val ACTION_REFRESH =
+                      "CLOCK_REFRESH"
 
-                      "CLOCK_PREVIOUS" -> {
-                          changeFace(
-                              context,
-                              -1
-                          )
-                      }
-                  }
-              }
+                  private const val ACTION_SECOND_TICK =
+                      "CLOCK_SECOND_TICK"
 
-              private fun changeFace(
-                  context: Context,
-                  direction: Int
-              ) {
-                  val prefs =
+                  private const val PREFS =
+                      "clock_prefs"
+
+                  private const val FACE_KEY =
+                      "selected_face"
+
+                  private const val TRANSPARENT_KEY =
+                      "transparent_background"
+
+                  private const val TWENTY_FOUR_KEY =
+                      "is_24_hour"
+
+                  private const val ALARM_REQUEST =
+                      88771
+
+                  private fun prefs(context: Context) =
                       context.getSharedPreferences(
-                          "clock_prefs",
+                          PREFS,
                           Context.MODE_PRIVATE
                       )
 
-                  val faces =
-                      ClockFaceType.values()
-
-                  val currentName =
-                      prefs.getString(
-                          "selected_face",
-                          ClockFaceType.OBSIDIAN_ANALOG.name
-                      )
-
-                  val current =
-                      try {
-                          ClockFaceType.valueOf(
-                              currentName ?: ""
-                          )
-                      } catch (_: Exception) {
-                          ClockFaceType.OBSIDIAN_ANALOG
-                      }
-
-                  val currentIndex =
-                      faces.indexOf(current)
-
-                  val newIndex =
-                      (
-                          currentIndex +
-                              direction +
-                              faces.size
-                          ) % faces.size
-
-                  prefs.edit()
-                      .putString(
-                          "selected_face",
-                          faces[newIndex].name
-                      )
-                      .apply()
-
-                  refreshAllWidgets(
-                      context
-                  )
-              }
-
-              private fun refreshAllWidgets(
-                  context: Context
-              ) {
-                  val manager =
-                      AppWidgetManager.getInstance(
-                          context
-                      )
-
-                  val component =
-                      ComponentName(
-                          context,
-                          ClockWidgetProvider::class.java
-                      )
-
-                  val ids =
-                      manager.getAppWidgetIds(
-                          component
-                      )
-
-                  ids.forEach { id ->
-                      updateWidget(
-                          context,
-                          manager,
-                          id
-                      )
+                  private fun selectedFace(
+                      context: Context
+                  ): Int {
+                      return prefs(context)
+                          .getInt(FACE_KEY, 0)
+                          .coerceIn(0, 4)
                   }
-              }
 
-              private fun updateWidget(
-                  context: Context,
-                  manager: AppWidgetManager,
-                  appWidgetId: Int
-              ) {
-                  val prefs =
-                      context.getSharedPreferences(
-                          "clock_prefs",
-                          Context.MODE_PRIVATE
-                      )
-
-                  val faceName =
-                      prefs.getString(
-                          "selected_face",
-                          ClockFaceType.OBSIDIAN_ANALOG.name
-                      )
-
-                  val face =
-                      try {
-                          ClockFaceType.valueOf(
-                              faceName ?: ""
-                          )
-                      } catch (_: Exception) {
-                          ClockFaceType.OBSIDIAN_ANALOG
-                      }
-
-                  val is24 =
-                      prefs.getBoolean(
-                          "is_24_hour",
-                          false
-                      )
-
-                  val accentName =
-                      prefs.getString(
-                          "digital_color",
-                          "CYAN"
-                      )
-
-                  val accent =
-                      when (accentName) {
-
-                          "EMERALD" ->
-                              Color.rgb(
-                                  0,
-                                  230,
-                                  118
-                              )
-
-                          "AMBER" ->
-                              Color.rgb(
-                                  255,
-                                  171,
-                                  0
-                              )
-
-                          else ->
-                              Color.rgb(
-                                  0,
-                                  229,
-                                  255
-                              )
-                      }
-
-                  val now =
-                      Calendar.getInstance()
-
-                  val rawHour =
-                      if (is24) {
-                          now.get(
-                              Calendar.HOUR_OF_DAY
-                          )
-                      } else {
-                          now.get(
-                              Calendar.HOUR
-                          )
-                      }
-
-                  val hour =
-                      if (
-                          !is24 &&
-                          rawHour == 0
-                      ) {
-                          12
-                      } else {
-                          rawHour
-                      }
-
-                  val time =
-                      String.format(
-                          Locale.getDefault(),
-                          "%02d:%02d:%02d",
-                          hour,
-                          now.get(
-                              Calendar.MINUTE
-                          ),
-                          now.get(
-                              Calendar.SECOND
-                          )
-                      )
-
-                  val date =
-                      SimpleDateFormat(
-                          "EEE, dd MMM",
-                          Locale.getDefault()
-                      ).format(now.time)
-
-                  val layout =
-                      when (face) {
-
-                          ClockFaceType.OBSIDIAN_ANALOG ->
-                              R.layout.widget_obsidian
-
-                          ClockFaceType.CHROME_ANALOG ->
-                              R.layout.widget_chrome
-
-                          ClockFaceType.GLASS_NEON_DIGITAL ->
-                              R.layout.widget_glass_neon
-
-                          ClockFaceType.SCULPTED_DIGITAL ->
-                              R.layout.widget_sculpted
-
-                          ClockFaceType.AURORA_HYBRID ->
-                              R.layout.widget_aurora
-                      }
-
-                  val views =
-                      RemoteViews(
-                          context.packageName,
-                          layout
-                      )
-
-                  views.setTextViewText(
-                      R.id.widget_face_name,
-                      face.title
-                  )
-
-                  views.setTextViewText(
-                      R.id.widget_time,
-                      time
-                  )
-
-                  views.setTextViewText(
-                      R.id.widget_date,
-                      date
-                  )
-
-                  views.setTextColor(
-                      R.id.widget_time,
-                      if (face.isDigital)
-                          accent
-                      else
-                          Color.WHITE
-                  )
-
-                  val flags =
-                      PendingIntent.FLAG_UPDATE_CURRENT or
-                          PendingIntent.FLAG_IMMUTABLE
-
-                  val nextIntent =
-                      Intent(
-                          context,
-                          ClockWidgetProvider::class.java
-                      ).apply {
-                          action = "CLOCK_NEXT"
-                      }
-
-                  val previousIntent =
-                      Intent(
-                          context,
-                          ClockWidgetProvider::class.java
-                      ).apply {
-                          action = "CLOCK_PREVIOUS"
-                      }
-
-                  val openIntent =
-                      Intent(
-                          context,
-                          MainActivity::class.java
-                      )
-
-                  views.setOnClickPendingIntent(
-                      R.id.btn_next,
-                      PendingIntent.getBroadcast(
-                          context,
-                          1001,
-                          nextIntent,
-                          flags
-                      )
-                  )
-
-                  views.setOnClickPendingIntent(
-                      R.id.btn_previous,
-                      PendingIntent.getBroadcast(
-                          context,
-                          1002,
-                          previousIntent,
-                          flags
-                      )
-                  )
-
-                  views.setOnClickPendingIntent(
-                      R.id.widget_time,
-                      PendingIntent.getActivity(
-                          context,
-                          1003,
-                          openIntent,
-                          flags
-                      )
-                  )
-
-                  manager.updateAppWidget(
-                      appWidgetId,
-                      views
-                  )
-              }
-          }
-          EOF
-
-          # -------------------------------------------------
-          # BootCompletedReceiver.kt
-          # -------------------------------------------------
-
-          cat > "$WIDGET_DIR/BootCompletedReceiver.kt" <<'EOF'
-          package com.example.widget
-
-          import android.appwidget.AppWidgetManager
-          import android.content.BroadcastReceiver
-          import android.content.ComponentName
-          import android.content.Context
-          import android.content.Intent
-
-          class BootCompletedReceiver :
-              BroadcastReceiver() {
-
-              override fun onReceive(
-                  context: Context,
-                  intent: Intent
-              ) {
-                  if (
-                      intent.action !=
-                          Intent.ACTION_BOOT_COMPLETED
+                  private fun setFace(
+                      context: Context,
+                      face: Int
                   ) {
-                      return
+                      prefs(context)
+                          .edit()
+                          .putInt(
+                              FACE_KEY,
+                              face.coerceIn(0, 4)
+                          )
+                          .apply()
                   }
 
-                  val manager =
-                      AppWidgetManager.getInstance(
-                          context
-                      )
+                  private fun is24Hour(
+                      context: Context
+                  ): Boolean {
+                      return prefs(context)
+                          .getBoolean(
+                              TWENTY_FOUR_KEY,
+                              false
+                          )
+                  }
 
-                  val provider =
-                      ComponentName(
+                  private fun transparent(
+                      context: Context
+                  ): Boolean {
+                      return prefs(context)
+                          .getBoolean(
+                              TRANSPARENT_KEY,
+                              true
+                          )
+                  }
+
+                  private fun faceLayout(
+                      face: Int
+                  ): Int {
+                      return when (face) {
+                          0 -> R.layout.widget_obsidian
+                          1 -> R.layout.widget_chrome
+                          2 -> R.layout.widget_glass_neon
+                          3 -> R.layout.widget_sculpted
+                          else -> R.layout.widget_aurora
+                      }
+                  }
+
+                  private fun background(
+                      face: Int
+                  ): Int {
+                      return when (face) {
+                          0 -> R.drawable.widget_obsidian_bg
+                          1 -> R.drawable.widget_chrome_bg
+                          2 -> R.drawable.widget_glass_neon_bg
+                          3 -> R.drawable.widget_sculpted_bg
+                          else -> R.drawable.widget_aurora_bg
+                      }
+                  }
+
+                  override fun onUpdate(
+                      context: Context,
+                      appWidgetManager: AppWidgetManager,
+                      appWidgetIds: IntArray
+                  ) {
+                      super.onUpdate(
                           context,
-                          ClockWidgetProvider::class.java
+                          appWidgetManager,
+                          appWidgetIds
                       )
 
-                  val ids =
-                      manager.getAppWidgetIds(
-                          provider
+                      appWidgetIds.forEach { id ->
+                          updateWidget(
+                              context,
+                              appWidgetManager,
+                              id
+                          )
+                      }
+
+                      startSecondTicker(context)
+                  }
+
+                  override fun onEnabled(
+                      context: Context
+                  ) {
+                      super.onEnabled(context)
+                      startSecondTicker(context)
+                  }
+
+                  override fun onDisabled(
+                      context: Context
+                  ) {
+                      stopSecondTicker(context)
+                      super.onDisabled(context)
+                  }
+
+                  override fun onReceive(
+                      context: Context,
+                      intent: Intent
+                  ) {
+                      super.onReceive(
+                          context,
+                          intent
                       )
 
-                  if (ids.isNotEmpty()) {
+                      when (intent.action) {
 
-                      val updateIntent =
-                          Intent(
-                              AppWidgetManager
-                                  .ACTION_APPWIDGET_UPDATE
-                          ).apply {
-                              component = provider
+                          ACTION_PREVIOUS -> {
+                              val current =
+                                  selectedFace(context)
 
-                              putExtra(
-                                  AppWidgetManager
-                                      .EXTRA_APPWIDGET_IDS,
-                                  ids
+                              val next =
+                                  if (current == 0) {
+                                      4
+                                  } else {
+                                      current - 1
+                                  }
+
+                              setFace(
+                                  context,
+                                  next
                               )
+
+                              refreshAllWidgets(context)
                           }
 
-                      context.sendBroadcast(
-                          updateIntent
+                          ACTION_NEXT -> {
+                              val current =
+                                  selectedFace(context)
+
+                              val next =
+                                  if (current == 4) {
+                                      0
+                                  } else {
+                                      current + 1
+                                  }
+
+                              setFace(
+                                  context,
+                                  next
+                              )
+
+                              refreshAllWidgets(context)
+                          }
+
+                          ACTION_REFRESH -> {
+                              refreshAllWidgets(context)
+                          }
+
+                          ACTION_SECOND_TICK -> {
+                              refreshAllWidgets(context)
+                          }
+                      }
+                  }
+
+                  private fun updateWidget(
+                      context: Context,
+                      manager: AppWidgetManager,
+                      widgetId: Int
+                  ) {
+                      val face =
+                          selectedFace(context)
+
+                      val views =
+                          RemoteViews(
+                              context.packageName,
+                              faceLayout(face)
+                          )
+
+                      val calendar =
+                          Calendar.getInstance()
+
+                      val hour =
+                          calendar.get(Calendar.HOUR)
+
+                      val hour24 =
+                          calendar.get(Calendar.HOUR_OF_DAY)
+
+                      val minute =
+                          calendar.get(Calendar.MINUTE)
+
+                      val second =
+                          calendar.get(Calendar.SECOND)
+
+                      val hourForDisplay =
+                          if (is24Hour(context)) {
+                              hour24
+                          } else {
+                              if (hour == 0) 12 else hour
+                          }
+
+                      val hourText =
+                          String.format(
+                              Locale.getDefault(),
+                              "%02d",
+                              hourForDisplay
+                          )
+
+                      val minuteText =
+                          String.format(
+                              Locale.getDefault(),
+                              "%02d",
+                              minute
+                          )
+
+                      val secondText =
+                          String.format(
+                              Locale.getDefault(),
+                              "%02d",
+                              second
+                          )
+
+                      val amPm =
+                          if (hour24 < 12) {
+                              "AM"
+                          } else {
+                              "PM"
+                          }
+
+                      // -------------------------------------------------
+                      // DIGITAL TIME
+                      // -------------------------------------------------
+                      setTextIfExists(
+                          views,
+                          R.id.digital_hour,
+                          hourText
                       )
+
+                      setTextIfExists(
+                          views,
+                          R.id.digital_minute,
+                          minuteText
+                      )
+
+                      setTextIfExists(
+                          views,
+                          R.id.digital_second,
+                          secondText
+                      )
+
+                      setTextIfExists(
+                          views,
+                          R.id.digital_ampm,
+                          if (is24Hour(context)) "" else amPm
+                      )
+
+                      // -------------------------------------------------
+                      // ANALOG HANDS
+                      //
+                      // Hour hand
+                      // Minute hand
+                      // Second hand
+                      // -------------------------------------------------
+                      val hourAngle =
+                          ((hour24 % 12) * 30f) +
+                          (minute * 0.5f)
+
+                      val minuteAngle =
+                          (minute * 6f) +
+                          (second * 0.1f)
+
+                      val secondAngle =
+                          second * 6f
+
+                      setRotationIfExists(
+                          views,
+                          R.id.hour_hand,
+                          hourAngle
+                      )
+
+                      setRotationIfExists(
+                          views,
+                          R.id.minute_hand,
+                          minuteAngle
+                      )
+
+                      setRotationIfExists(
+                          views,
+                          R.id.second_hand,
+                          secondAngle
+                      )
+
+                      // -------------------------------------------------
+                      // DATE
+                      // -------------------------------------------------
+                      val date =
+                          SimpleDateFormat(
+                              "EEE, dd MMM",
+                              Locale.getDefault()
+                          ).format(calendar.time)
+
+                      setTextIfExists(
+                          views,
+                          R.id.widget_date,
+                          date
+                      )
+
+                      // -------------------------------------------------
+                      // PREVIOUS
+                      // -------------------------------------------------
+                      val previousIntent =
+                          Intent(
+                              context,
+                              ClockWidgetProvider::class.java
+                          ).apply {
+                              action =
+                                  ACTION_PREVIOUS
+                          }
+
+                      val previousPending =
+                          PendingIntent.getBroadcast(
+                              context,
+                              widgetId + 1000,
+                              previousIntent,
+                              PendingIntent.FLAG_UPDATE_CURRENT or
+                                  PendingIntent.FLAG_IMMUTABLE
+                          )
+
+                      setClickIfExists(
+                          views,
+                          R.id.btn_previous,
+                          previousPending
+                      )
+
+                      // -------------------------------------------------
+                      // NEXT
+                      // -------------------------------------------------
+                      val nextIntent =
+                          Intent(
+                              context,
+                              ClockWidgetProvider::class.java
+                          ).apply {
+                              action =
+                                  ACTION_NEXT
+                          }
+
+                      val nextPending =
+                          PendingIntent.getBroadcast(
+                              context,
+                              widgetId + 2000,
+                              nextIntent,
+                              PendingIntent.FLAG_UPDATE_CURRENT or
+                                  PendingIntent.FLAG_IMMUTABLE
+                          )
+
+                      setClickIfExists(
+                          views,
+                          R.id.btn_next,
+                          nextPending
+                      )
+
+                      // -------------------------------------------------
+                      // OPEN SETTINGS / APP
+                      // -------------------------------------------------
+                      val settingsIntent =
+                          Intent(
+                              context,
+                              MainActivity::class.java
+                          )
+
+                      val settingsPending =
+                          PendingIntent.getActivity(
+                              context,
+                              widgetId + 3000,
+                              settingsIntent,
+                              PendingIntent.FLAG_UPDATE_CURRENT or
+                                  PendingIntent.FLAG_IMMUTABLE
+                          )
+
+                      setClickIfExists(
+                          views,
+                          R.id.btn_settings,
+                          settingsPending
+                      )
+
+                      // -------------------------------------------------
+                      // TRANSPARENT BACKGROUND
+                      // -------------------------------------------------
+                      if (transparent(context)) {
+
+                          setBackgroundColorIfExists(
+                              views,
+                              R.id.widget_root,
+                              Color.TRANSPARENT
+                          )
+
+                      } else {
+
+                          setBackgroundResourceIfExists(
+                              views,
+                              R.id.widget_root,
+                              background(face)
+                          )
+                      }
+
+                      manager.updateAppWidget(
+                          widgetId,
+                          views
+                      )
+                  }
+
+                  private fun refreshAllWidgets(
+                      context: Context
+                  ) {
+                      val manager =
+                          AppWidgetManager.getInstance(context)
+
+                      val component =
+                          ComponentName(
+                              context,
+                              ClockWidgetProvider::class.java
+                          )
+
+                      val ids =
+                          manager.getAppWidgetIds(component)
+
+                      ids.forEach { id ->
+                          updateWidget(
+                              context,
+                              manager,
+                              id
+                          )
+                      }
+                  }
+
+                  private fun startSecondTicker(
+                      context: Context
+                  ) {
+                      val alarm =
+                          context.getSystemService(
+                              Context.ALARM_SERVICE
+                          ) as AlarmManager
+
+                      val intent =
+                          Intent(
+                              context,
+                              ClockWidgetProvider::class.java
+                          ).apply {
+                              action =
+                                  ACTION_SECOND_TICK
+                          }
+
+                      val pending =
+                          PendingIntent.getBroadcast(
+                              context,
+                              ALARM_REQUEST,
+                              intent,
+                              PendingIntent.FLAG_UPDATE_CURRENT or
+                                  PendingIntent.FLAG_IMMUTABLE
+                          )
+
+                      val first =
+                          System.currentTimeMillis() + 1000L
+
+                      if (Build.VERSION.SDK_INT >= 23) {
+
+                          alarm.setExactAndAllowWhileIdle(
+                              AlarmManager.RTC,
+                              first,
+                              pending
+                          )
+
+                      } else {
+
+                          alarm.setExact(
+                              AlarmManager.RTC,
+                              first,
+                              pending
+                          )
+                      }
+                  }
+
+                  private fun stopSecondTicker(
+                      context: Context
+                  ) {
+                      val alarm =
+                          context.getSystemService(
+                              Context.ALARM_SERVICE
+                          ) as AlarmManager
+
+                      val intent =
+                          Intent(
+                              context,
+                              ClockWidgetProvider::class.java
+                          ).apply {
+                              action =
+                                  ACTION_SECOND_TICK
+                          }
+
+                      val pending =
+                          PendingIntent.getBroadcast(
+                              context,
+                              ALARM_REQUEST,
+                              intent,
+                              PendingIntent.FLAG_UPDATE_CURRENT or
+                                  PendingIntent.FLAG_IMMUTABLE
+                          )
+
+                      alarm.cancel(pending)
+                  }
+
+                  private fun setTextIfExists(
+                      views: RemoteViews,
+                      id: Int,
+                      value: String
+                  ) {
+                      try {
+                          views.setTextViewText(
+                              id,
+                              value
+                          )
+                      } catch (_: Exception) {
+                      }
+                  }
+
+                  private fun setRotationIfExists(
+                      views: RemoteViews,
+                      id: Int,
+                      rotation: Float
+                  ) {
+                      try {
+                          views.setFloat(
+                              id,
+                              "setRotation",
+                              rotation
+                          )
+                      } catch (_: Exception) {
+                      }
+                  }
+
+                  private fun setBackgroundColorIfExists(
+                      views: RemoteViews,
+                      id: Int,
+                      color: Int
+                  ) {
+                      try {
+                          views.setInt(
+                              id,
+                              "setBackgroundColor",
+                              color
+                          )
+                      } catch (_: Exception) {
+                      }
+                  }
+
+                  private fun setBackgroundResourceIfExists(
+                      views: RemoteViews,
+                      id: Int,
+                      resource: Int
+                  ) {
+                      try {
+                          views.setInt(
+                              id,
+                              "setBackgroundResource",
+                              resource
+                          )
+                      } catch (_: Exception) {
+                      }
+                  }
+
+                  private fun setClickIfExists(
+                      views: RemoteViews,
+                      id: Int,
+                      pending: PendingIntent
+                  ) {
+                      try {
+                          views.setOnClickPendingIntent(
+                              id,
+                              pending
+                          )
+                      } catch (_: Exception) {
+                      }
                   }
               }
           }
           EOF
 
-          # -------------------------------------------------
-          # Widget layouts
-          # -------------------------------------------------
+          echo "ClockWidgetProvider.kt created."
 
-          create_widget_layout() {
-              FILE="$1"
-              BG="$2"
 
-              cat > "$BASE/res/layout/$FILE.xml" <<EOF
-          <?xml version="1.0" encoding="utf-8"?>
-          <LinearLayout
-              xmlns:android="http://schemas.android.com/apk/res/android"
-              android:id="@+id/widget_root"
-              android:layout_width="match_parent"
-              android:layout_height="match_parent"
-              android:orientation="vertical"
-              android:gravity="center"
-              android:padding="10dp"
-              android:background="@drawable/$BG">
-
-              <TextView
-                  android:id="@+id/widget_face_name"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:text="3D Clock"
-                  android:textColor="#FFFFFFFF"
-                  android:textSize="11sp"
-                  android:textStyle="bold"/>
-
-              <TextView
-                  android:id="@+id/widget_time"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:text="12:00:00"
-                  android:textColor="#FFFFFFFF"
-                  android:textSize="27sp"
-                  android:textStyle="bold"/>
-
-              <TextView
-                  android:id="@+id/widget_date"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:text="MON, 01 JAN"
-                  android:textColor="#B8C7D9"
-                  android:textSize="9sp"/>
-
-              <LinearLayout
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:gravity="center"
-                  android:orientation="horizontal">
-
-                  <Button
-                      android:id="@+id/btn_previous"
-                      android:layout_width="0dp"
-                      android:layout_height="34dp"
-                      android:layout_weight="1"
-                      android:minWidth="0dp"
-                      android:text="‹"
-                      android:textSize="20sp"/>
-
-                  <Button
-                      android:id="@+id/btn_next"
-                      android:layout_width="0dp"
-                      android:layout_height="34dp"
-                      android:layout_weight="1"
-                      android:minWidth="0dp"
-                      android:text="›"
-                      android:textSize="20sp"/>
-
-              </LinearLayout>
-
-          </LinearLayout>
-          EOF
-          }
-
-          create_widget_layout \
-              "widget_obsidian" \
-              "widget_obsidian_bg"
-
-          create_widget_layout \
-              "widget_chrome" \
-              "widget_chrome_bg"
-
-          create_widget_layout \
-              "widget_glass_neon" \
-              "widget_glass_neon_bg"
-
-          create_widget_layout \
-              "widget_sculpted" \
-              "widget_sculpted_bg"
-
-          create_widget_layout \
-              "widget_aurora" \
-              "widget_aurora_bg"
-
-          # -------------------------------------------------
-          # Widget backgrounds
-          # -------------------------------------------------
-
-          cat > "$BASE/res/drawable/widget_obsidian_bg.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <corners android:radius="28dp"/>
-              <gradient
-                  android:angle="135"
-                  android:startColor="#26313F"
-                  android:centerColor="#080B10"
-                  android:endColor="#000000"/>
-              <stroke
-                  android:width="2dp"
-                  android:color="#566273"/>
-          </shape>
-          EOF
-
-          cat > "$BASE/res/drawable/widget_chrome_bg.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <corners android:radius="28dp"/>
-              <gradient
-                  android:angle="135"
-                  android:startColor="#F1F5F9"
-                  android:centerColor="#64748B"
-                  android:endColor="#0F172A"/>
-              <stroke
-                  android:width="2dp"
-                  android:color="#CBD5E1"/>
-          </shape>
-          EOF
-
-          cat > "$BASE/res/drawable/widget_glass_neon_bg.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <corners android:radius="28dp"/>
-              <gradient
-                  android:angle="135"
-                  android:startColor="#083B4A"
-                  android:centerColor="#06131D"
-                  android:endColor="#010409"/>
-              <stroke
-                  android:width="3dp"
-                  android:color="#00E5FF"/>
-          </shape>
-          EOF
-
-          cat > "$BASE/res/drawable/widget_sculpted_bg.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <corners android:radius="28dp"/>
-              <gradient
-                  android:angle="135"
-                  android:startColor="#52525B"
-                  android:centerColor="#18181B"
-                  android:endColor="#000000"/>
-              <stroke
-                  android:width="3dp"
-                  android:color="#71717A"/>
-          </shape>
-          EOF
-
-          cat > "$BASE/res/drawable/widget_aurora_bg.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <corners android:radius="28dp"/>
-              <gradient
-                  android:angle="135"
-                  android:startColor="#064E3B"
-                  android:centerColor="#0F172A"
-                  android:endColor="#020617"/>
-              <stroke
-                  android:width="3dp"
-                  android:color="#00E676"/>
-          </shape>
-          EOF
-
-          # -------------------------------------------------
-          # Widget info
-          # -------------------------------------------------
-
-          cat > "$BASE/res/xml/clock_widget_info.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <appwidget-provider
-              xmlns:android="http://schemas.android.com/apk/res/android"
-              android:minWidth="180dp"
-              android:minHeight="180dp"
-              android:updatePeriodMillis="60000"
-              android:initialLayout="@layout/widget_obsidian"
-              android:resizeMode="horizontal|vertical"
-              android:widgetCategory="home_screen"/>
-          EOF
-
-          # -------------------------------------------------
-          # Strings
-          # -------------------------------------------------
-
-          cat > "$BASE/res/values/strings.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="app_name">3D Clock</string>
-          </resources>
-          EOF
-
-          # -------------------------------------------------
-          # Theme
-          # -------------------------------------------------
-
-          cat > "$BASE/res/values/themes.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-
-              <style
-                  name="Theme.App"
-                  parent="android:style/Theme.Material.NoActionBar">
-
-                  <item name="android:fontFamily">sans</item>
-                  <item name="android:statusBarColor">#03050A</item>
-                  <item name="android:navigationBarColor">#03050A</item>
-
-              </style>
-
-          </resources>
-          EOF
-
-          # -------------------------------------------------
-          # AndroidManifest.xml
-          # -------------------------------------------------
-
-          cat > "ClockApp_Full/app/src/main/AndroidManifest.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-
-          <manifest
-              xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <uses-permission
-                  android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-
-              <application
-                  android:allowBackup="true"
-                  android:label="@string/app_name"
-                  android:supportsRtl="true"
-                  android:theme="@style/Theme.App">
-
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true">
-
-                      <intent-filter>
-
-                          <action
-                              android:name="android.intent.action.MAIN"/>
-
-                          <category
-                              android:name="android.intent.category.LAUNCHER"/>
-
-                      </intent-filter>
-
-                  </activity>
-
-                  <receiver
-                      android:name=".widget.ClockWidgetProvider"
-                      android:exported="true">
-
-                      <intent-filter>
-
-                          <action
-                              android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
-
-                          <action
-                              android:name="CLOCK_NEXT"/>
-
-                          <action
-                              android:name="CLOCK_PREVIOUS"/>
-
-                      </intent-filter>
-
-                      <meta-data
-                          android:name="android.appwidget.provider"
-                          android:resource="@xml/clock_widget_info"/>
-
-                  </receiver>
-
-                  <receiver
-                      android:name=".widget.BootCompletedReceiver"
-                      android:enabled="true"
-                      android:exported="false">
-
-                      <intent-filter>
-
-                          <action
-                              android:name="android.intent.action.BOOT_COMPLETED"/>
-
-                      </intent-filter>
-
-                  </receiver>
-
-              </application>
-
-          </manifest>
-          EOF
-
-          echo ""
-          echo "===== Clock source files ====="
-          find "$JAVA_DIR" -type f | sort
-
-          echo ""
-          echo "3D Clock system created successfully."
-
-      - name: Verify Gradle project
+      # ---------------------------------------------------------
+      # 7. ADD EXACT ALARM PERMISSION
+      # ---------------------------------------------------------
+      - name: Fix Android Manifest
         shell: bash
         run: |
           set -e
 
-          test -f "ClockApp_Full/settings.gradle.kts"
-          test -f "ClockApp_Full/build.gradle.kts"
-          test -f "ClockApp_Full/app/build.gradle.kts"
+          MANIFEST="ClockApp_Full/app/src/main/AndroidManifest.xml"
 
-          test -f "ClockApp_Full/app/src/main/java/com/example/MainActivity.kt"
-          test -f "ClockApp_Full/app/src/main/java/com/example/ui/ClockScreen.kt"
-          test -f "ClockApp_Full/app/src/main/java/com/example/clock/ClockState.kt"
-          test -f "ClockApp_Full/app/src/main/java/com/example/clock/ClockViewModel.kt"
-          test -f "ClockApp_Full/app/src/main/java/com/example/widget/ClockWidgetProvider.kt"
-          test -f "ClockApp_Full/app/src/main/java/com/example/widget/BootCompletedReceiver.kt"
+          if [ ! -f "$MANIFEST" ]; then
+            echo "ERROR: AndroidManifest.xml not found."
+            exit 1
+          fi
 
-          echo "All required source files verified."
+          python3 - "$MANIFEST" <<'PY'
+          import sys
 
-          echo ""
-          echo "Gradle version:"
-          gradle --version
+          path = sys.argv[1]
 
+          with open(path, "r", encoding="utf-8") as f:
+              s = f.read()
+
+          permission = '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />'
+
+          if "android.permission.SCHEDULE_EXACT_ALARM" not in s:
+              pos = s.find("<application")
+
+              if pos >= 0:
+                  s = s[:pos] + "    " + permission + "\n" + s[pos:]
+              else:
+                  s = permission + "\n" + s
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(s)
+
+          print("SCHEDULE_EXACT_ALARM permission checked.")
+          PY
+
+          cat "$MANIFEST"
+
+
+      # ---------------------------------------------------------
+      # 8. BUILD PROJECT
+      # ---------------------------------------------------------
+      - name: Verify Gradle Project
+        shell: bash
+        working-directory: ClockApp_Full
+        run: |
+          set -e
+
+          echo "===== PROJECT ====="
+          ls -la
+
+          echo "===== APP ====="
+          ls -la app
+
+          echo "===== SETTINGS ====="
+          cat settings.gradle.kts
+
+          echo "===== BUILD GRADLE ====="
+          cat build.gradle.kts
+
+
+      # ---------------------------------------------------------
+      # 9. BUILD DEBUG APK
+      # ---------------------------------------------------------
       - name: Build Debug APK
         shell: bash
         working-directory: ClockApp_Full
@@ -2105,22 +891,44 @@ jobs:
 
           gradle clean assembleDebug --stacktrace
 
+
+      # ---------------------------------------------------------
+      # 10. FIND APK
+      # ---------------------------------------------------------
       - name: Find APK
         shell: bash
         run: |
           set -e
 
-          echo ""
-          echo "APK files:"
+          echo "===== APK FILES ====="
 
           find ClockApp_Full/app/build/outputs/apk \
             -type f \
             -name "*.apk" \
             -print
 
-      - name: Upload APK
+          APK=$(find ClockApp_Full/app/build/outputs/apk \
+            -type f \
+            -name "*.apk" \
+            | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK not found."
+            exit 1
+          fi
+
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+          echo "Found APK:"
+          echo "$APK"
+
+
+      # ---------------------------------------------------------
+      # 11. UPLOAD APK
+      # ---------------------------------------------------------
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: 3D-Clock-APK
-          path: ClockApp_Full/app/build/outputs/apk/**/*.apk
+          name: Clock-APK
+          path: ${{ env.APK }}
           if-no-files-found: error
