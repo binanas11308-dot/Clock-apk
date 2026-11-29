@@ -84,7 +84,7 @@ jobs:
           '''
 
           p.write_text(s)
-PY
+          PY
           echo "JVM 17 configuration applied."
 
       - name: Create 5 Clock Face system
@@ -94,7 +94,6 @@ PY
           BASE="ClockApp_Full/app/src/main"
           JAVA="com/example"
           JAVA_DIR="$BASE/java/$JAVA"
-
           mkdir -p "$JAVA_DIR/clock"
           mkdir -p "$JAVA_DIR/widget"
           mkdir -p "$JAVA_DIR/ui"
