@@ -102,20 +102,6 @@ jobs:
           mkdir -p "$BASE/res/drawable-v24"
           # -------------------------------
       
-      - name: Create 5 Clock Face system
-        shell: bash
-        run: |
-          set -e
-          BASE="ClockApp_Full/app/src/main"
-          JAVA="com/example"
-          JAVA_DIR="$BASE/java/$JAVA"
-
-          mkdir -p "$JAVA_DIR/clock"
-          mkdir -p "$JAVA_DIR/widget"
-          mkdir -p "$JAVA_DIR/ui"
-          mkdir -p "$BASE/res/layout"
-          mkdir -p "$BASE/res/drawable"
-          mkdir -p "$BASE/res/drawable-v24"
           # ------------------------------------------------------------
           # CLOCK STATE
           # ------------------------------------------------------------
