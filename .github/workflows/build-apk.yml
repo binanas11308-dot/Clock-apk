@@ -653,7 +653,7 @@ jobs:
 
           @Composable
           fun ClockPreview(
-                  state:
+              state:
 com.example.clock.ClockUiState
           ) {
              val accent = 
