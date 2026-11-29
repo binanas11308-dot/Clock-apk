@@ -106,8 +106,7 @@ jobs:
           PY
 
           echo "JVM 17 configuration applied."
-
-      - name: Create 5 Clock Face system
+          - name: Create 5 Clock Face system
         shell: bash
         run: |
           set -e
