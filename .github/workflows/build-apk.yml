@@ -84,8 +84,7 @@ jobs:
           '''
 
           p.write_text(s)
-          PY
-
+PY
           echo "JVM 17 configuration applied."
 
       - name: Create 5 Clock Face system
