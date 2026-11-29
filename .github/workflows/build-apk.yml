@@ -106,8 +106,9 @@ jobs:
           PY
 
           echo "JVM 17 configuration applied."
+
       - name: Create 5 Clock Face system
-        shell: BASE="ClockApp_Full/app/src/main"
+        shell: bash
         run: |
           set -e
 
@@ -121,7 +122,6 @@ jobs:
           mkdir -p "$BASE/res/layout"
           mkdir -p "$BASE/res/drawable"
           mkdir -p "$BASE/res/drawable-v24"
-
           # ------------------------------------------------------------
           # CLOCK STATE
           # ------------------------------------------------------------
