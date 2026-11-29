@@ -22,21 +22,41 @@ jobs:
 
           if [ -d "ClockApp_Full" ]; then
             echo "ClockApp_Full already exists."
-            exit 0
+          else
+            ZIP_FILE=$(find . -maxdepth 3 -type f -name "*.zip" | head -n 1)
+
+            if [ -z "$ZIP_FILE" ]; then
+              echo "ERROR: No project ZIP found."
+              exit 1
+            fi
+
+            echo "Extracting: $ZIP_FILE"
+            unzip -o "$ZIP_FILE"
+
+            if [ ! -d "ClockApp_Full" ]; then
+              FOUND=$(find . -type d -name "ClockApp_Full" | head -n 1)
+
+              if [ -n "$FOUND" ] && [ "$FOUND" != "./ClockApp_Full" ]; then
+                mv "$FOUND" "./ClockApp_Full"
+              fi
+            fi
           fi
 
-          ZIP_FILE=$(find . -maxdepth 3 -type f -name "*.zip" | head -n 1)
+          echo "Project structure:"
+          find ClockApp_Full -maxdepth 2 -type f | sort
 
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No project ZIP found."
+          if [ ! -f "ClockApp_Full/settings.gradle.kts" ]; then
+            echo "ERROR: settings.gradle.kts not found."
             exit 1
           fi
 
-          echo "Using ZIP: $ZIP_FILE"
-          unzip -o "$ZIP_FILE"
+          if [ ! -f "ClockApp_Full/build.gradle.kts" ]; then
+            echo "ERROR: build.gradle.kts not found."
+            exit 1
+          fi
 
-          if [ ! -d "ClockApp_Full" ]; then
-            echo "ERROR: ClockApp_Full folder was not created."
+          if [ ! -d "ClockApp_Full/app" ]; then
+            echo "ERROR: app folder not found."
             exit 1
           fi
 
@@ -46,8 +66,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Gradle
+      - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
 
       - name: Fix JVM 17
         shell: bash
@@ -70,18 +92,18 @@ jobs:
               s = f.read()
 
           s = s.replace(
-              'jvmToolchain(8)',
-              'jvmToolchain(17)'
+              "jvmToolchain(8)",
+              "jvmToolchain(17)"
           )
 
           s = s.replace(
-              'JavaVersion.VERSION_1_8',
-              'JavaVersion.VERSION_17'
+              "JavaVersion.VERSION_1_8",
+              "JavaVersion.VERSION_17"
           )
 
           s = s.replace(
-              'JavaVersion.VERSION_8',
-              'JavaVersion.VERSION_17'
+              "JavaVersion.VERSION_8",
+              "JavaVersion.VERSION_17"
           )
 
           with open(path, "w", encoding="utf-8") as f:
@@ -107,10 +129,6 @@ jobs:
           mkdir -p "$BASE/res/xml"
           mkdir -p "$BASE/res/values"
 
-          # ------------------------------------------------------------
-          # ClockState.kt
-          # ------------------------------------------------------------
-
           cat > "$CLOCK_DIR/ClockState.kt" <<'EOF'
           package com.example.clock
 
@@ -122,22 +140,18 @@ jobs:
                   "3D Obsidian",
                   false
               ),
-
               CHROME_ANALOG(
                   "3D Chrome",
                   false
               ),
-
               GLASS_NEON_DIGITAL(
                   "3D Glass Neon",
                   true
               ),
-
               SCULPTED_DIGITAL(
                   "3D Sculpted",
                   true
               ),
-
               AURORA_HYBRID(
                   "3D Aurora Hybrid",
                   false
@@ -152,12 +166,10 @@ jobs:
                   "Cyan",
                   0xFF00E5FF
               ),
-
               EMERALD(
                   "Emerald",
                   0xFF00E676
               ),
-
               AMBER(
                   "Amber",
                   0xFFFFAB00
@@ -182,10 +194,6 @@ jobs:
               val dateText: String = ""
           )
           EOF
-
-          # ------------------------------------------------------------
-          # ClockViewModel.kt
-          # ------------------------------------------------------------
 
           cat > "$CLOCK_DIR/ClockViewModel.kt" <<'EOF'
           package com.example.clock
@@ -212,18 +220,14 @@ jobs:
               private val _state =
                   MutableStateFlow(
                       ClockUiState(
-                          selectedFace =
-                              loadFace(),
-
+                          selectedFace = loadFace(),
                           is24HourFormat =
                               prefs.getBoolean(
                                   "is_24_hour",
                                   false
                               ),
-
                           digitalColor =
                               loadDigitalColor(),
-
                           transparentBackground =
                               prefs.getBoolean(
                                   "transparent_background",
@@ -237,10 +241,7 @@ jobs:
 
               init {
                   updateTime()
-                  startClock()
-              }
 
-              private fun startClock() {
                   Thread {
                       while (true) {
                           updateTime()
@@ -271,7 +272,9 @@ jobs:
                       )
               }
 
-              private fun loadFace(): ClockFaceType {
+              private fun loadFace():
+                  ClockFaceType {
+
                   val value =
                       prefs.getString(
                           "selected_face",
@@ -279,7 +282,9 @@ jobs:
                       )
 
                   return try {
-                      ClockFaceType.valueOf(value ?: "")
+                      ClockFaceType.valueOf(
+                          value ?: ""
+                      )
                   } catch (_: Exception) {
                       ClockFaceType.OBSIDIAN_ANALOG
                   }
@@ -295,7 +300,9 @@ jobs:
                       )
 
                   return try {
-                      DigitalAccentColor.valueOf(value ?: "")
+                      DigitalAccentColor.valueOf(
+                          value ?: ""
+                      )
                   } catch (_: Exception) {
                       DigitalAccentColor.CYAN
                   }
@@ -312,7 +319,8 @@ jobs:
 
                   val next =
                       faces[
-                          (current + 1) % faces.size
+                          (current + 1) %
+                              faces.size
                       ]
 
                   saveFace(next)
@@ -400,10 +408,6 @@ jobs:
           }
           EOF
 
-          # ------------------------------------------------------------
-          # MainActivity.kt
-          # ------------------------------------------------------------
-
           cat > "$JAVA_DIR/MainActivity.kt" <<'EOF'
           package com.example
 
@@ -413,7 +417,6 @@ jobs:
           import androidx.activity.viewModels
           import androidx.compose.foundation.Canvas
           import androidx.compose.foundation.background
-          import androidx.compose.foundation.clickable
           import androidx.compose.foundation.horizontalScroll
           import androidx.compose.foundation.layout.Arrangement
           import androidx.compose.foundation.layout.Box
@@ -425,7 +428,6 @@ jobs:
           import androidx.compose.foundation.layout.height
           import androidx.compose.foundation.layout.padding
           import androidx.compose.foundation.layout.size
-          import androidx.compose.foundation.layout.width
           import androidx.compose.foundation.rememberScrollState
           import androidx.compose.foundation.shape.RoundedCornerShape
           import androidx.compose.material3.Button
@@ -443,7 +445,7 @@ jobs:
           import androidx.compose.runtime.setValue
           import androidx.compose.ui.Alignment
           import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.clip
           import androidx.compose.ui.geometry.Offset
           import androidx.compose.ui.graphics.Brush
           import androidx.compose.ui.graphics.Color
@@ -469,7 +471,8 @@ jobs:
 
                   setContent {
                       MaterialTheme(
-                          colorScheme = darkColorScheme()
+                          colorScheme =
+                              darkColorScheme()
                       ) {
                           ClockApp()
                       }
@@ -488,28 +491,33 @@ jobs:
               }
 
               Scaffold(
-                  containerColor = Color(0xFF03050A)
+                  containerColor =
+                      Color(0xFF03050A)
               ) { padding ->
 
                   Column(
-                      modifier = Modifier
-                          .fillMaxSize()
-                          .padding(padding)
-                          .padding(16.dp),
+                      modifier =
+                          Modifier
+                              .fillMaxSize()
+                              .padding(padding)
+                              .padding(16.dp),
+
                       horizontalAlignment =
                           Alignment.CenterHorizontally
                   ) {
 
                       Text(
                           text = "3D CLOCK",
-                          fontSize = 26.sp,
-                          color = Color.White
+                          color = Color.White,
+                          fontSize = 26.sp
                       )
 
                       Text(
-                          text = state.selectedFace.title,
-                          fontSize = 14.sp,
-                          color = Color.LightGray
+                          text =
+                              state.selectedFace.title,
+                          color =
+                              Color.LightGray,
+                          fontSize = 14.sp
                       )
 
                       Spacer(
@@ -552,7 +560,7 @@ jobs:
 
                       Spacer(
                           modifier =
-                              Modifier.height(12.dp)
+                              Modifier.height(10.dp)
                       )
 
                       Button(
@@ -585,16 +593,17 @@ jobs:
               vm: ClockViewModel
           ) {
               Column(
-                  modifier = Modifier
-                      .fillMaxWidth()
-                      .padding(top = 14.dp)
-                      .clip(
-                          RoundedCornerShape(20.dp)
-                      )
-                      .background(
-                          Color(0xFF10151E)
-                      )
-                      .padding(16.dp)
+                  modifier =
+                      Modifier
+                          .fillMaxWidth()
+                          .padding(top = 12.dp)
+                          .clip(
+                              RoundedCornerShape(20.dp)
+                          )
+                          .background(
+                              Color(0xFF10151E)
+                          )
+                          .padding(16.dp)
               ) {
 
                   Text(
@@ -605,7 +614,7 @@ jobs:
 
                   Spacer(
                       modifier =
-                          Modifier.height(12.dp)
+                          Modifier.height(10.dp)
                   )
 
                   Row(
@@ -615,7 +624,8 @@ jobs:
                           Alignment.CenterVertically
                   ) {
                       Text(
-                          text = "24 Hour Format",
+                          text =
+                              "24 Hour Format",
                           color = Color.White,
                           modifier =
                               Modifier.weight(1f)
@@ -637,7 +647,8 @@ jobs:
                           Alignment.CenterVertically
                   ) {
                       Text(
-                          text = "Transparent Widget",
+                          text =
+                              "Transparent Widget",
                           color = Color.White,
                           modifier =
                               Modifier.weight(1f)
@@ -647,7 +658,9 @@ jobs:
                           checked =
                               state.transparentBackground,
                           onCheckedChange = {
-                              vm.setTransparentBackground(it)
+                              vm.setTransparentBackground(
+                                  it
+                              )
                           }
                       )
                   }
@@ -671,7 +684,8 @@ jobs:
                               )
                   ) {
 
-                      DigitalAccentColor.values()
+                      DigitalAccentColor
+                          .values()
                           .forEach { color ->
 
                               FilterChip(
@@ -723,7 +737,9 @@ jobs:
                   state.second
 
               val hourAngle =
-                  ((hour + minute / 60f) * 30f) - 90f
+                  ((hour +
+                      minute / 60f) * 30f) -
+                      90f
 
               val minuteAngle =
                   (minute * 6f) - 90f
@@ -742,7 +758,10 @@ jobs:
                       )
                   } else {
                       val h =
-                          if (hour == 0) 12 else hour
+                          if (hour == 0)
+                              12
+                          else
+                              hour
 
                       String.format(
                           Locale.getDefault(),
@@ -754,19 +773,23 @@ jobs:
                   }
 
               Box(
-                  modifier = Modifier
-                      .size(320.dp)
-                      .clip(
-                          RoundedCornerShape(34.dp)
-                      )
-                      .background(
-                          Brush.verticalGradient(
-                              listOf(
-                                  Color(0xFF111827),
-                                  Color(0xFF020409)
+                  modifier =
+                      Modifier
+                          .size(320.dp)
+                          .clip(
+                              RoundedCornerShape(
+                                  34.dp
                               )
                           )
-                      ),
+                          .background(
+                              Brush.verticalGradient(
+                                  listOf(
+                                      Color(0xFF111827),
+                                      Color(0xFF020409)
+                                  )
+                              )
+                          ),
+
                   contentAlignment =
                       Alignment.Center
               ) {
@@ -785,7 +808,6 @@ jobs:
                       val radius =
                           size.minDimension / 2f
 
-                      // Outer 3D rings
                       drawCircle(
                           brush =
                               Brush.radialGradient(
@@ -799,8 +821,7 @@ jobs:
                       )
 
                       drawCircle(
-                          color =
-                              Color(0xFF000000),
+                          color = Color.Black,
                           radius =
                               radius * 0.92f
                       )
@@ -829,61 +850,80 @@ jobs:
                               )
 
                               for (i in 0 until 60) {
+
                                   val angle =
                                       Math.toRadians(
-                                          (i * 6 - 90).toDouble()
+                                          (
+                                              i * 6 -
+                                                  90
+                                          ).toDouble()
                                       )
 
                                   val outer =
                                       radius * 0.77f
 
                                   val inner =
-                                      if (i % 5 == 0)
+                                      if (
+                                          i % 5 == 0
+                                      ) {
                                           radius * 0.68f
-                                      else
+                                      } else {
                                           radius * 0.72f
+                                      }
 
                                   val p1 =
                                       Offset(
                                           center.x +
-                                              cos(angle)
-                                                  .toFloat() *
+                                              cos(
+                                                  angle
+                                              ).toFloat() *
                                               outer,
 
                                           center.y +
-                                              sin(angle)
-                                                  .toFloat() *
+                                              sin(
+                                                  angle
+                                              ).toFloat() *
                                               outer
                                       )
 
                                   val p2 =
                                       Offset(
                                           center.x +
-                                              cos(angle)
-                                                  .toFloat() *
+                                              cos(
+                                                  angle
+                                              ).toFloat() *
                                               inner,
 
                                           center.y +
-                                              sin(angle)
-                                                  .toFloat() *
+                                              sin(
+                                                  angle
+                                              ).toFloat() *
                                               inner
                                       )
 
                                   drawLine(
                                       color =
-                                          if (i % 5 == 0)
+                                          if (
+                                              i % 5 == 0
+                                          ) {
                                               Color.White
-                                          else
-                                              Color(0xFF64748B),
+                                          } else {
+                                              Color(
+                                                  0xFF64748B
+                                              )
+                                          },
 
                                       start = p1,
                                       end = p2,
 
                                       strokeWidth =
-                                          if (i % 5 == 0)
+                                          if (
+                                              i % 5 == 0
+                                          ) {
                                               5f
-                                          else
+                                          } else {
                                               2f
+                                          }
                                   )
                               }
                           }
@@ -894,11 +934,19 @@ jobs:
                                   brush =
                                       Brush.sweepGradient(
                                           listOf(
-                                              Color(0xFFE5E7EB),
-                                              Color(0xFF475569),
+                                              Color(
+                                                  0xFFE5E7EB
+                                              ),
+                                              Color(
+                                                  0xFF475569
+                                              ),
                                               Color.White,
-                                              Color(0xFF111827),
-                                              Color(0xFFE5E7EB)
+                                              Color(
+                                                  0xFF111827
+                                              ),
+                                              Color(
+                                                  0xFFE5E7EB
+                                              )
                                           )
                                       ),
                                   radius =
@@ -911,45 +959,60 @@ jobs:
 
                               drawCircle(
                                   color =
-                                      Color(0xFF080B10),
+                                      Color(
+                                          0xFF080B10
+                                      ),
                                   radius =
                                       radius * 0.70f
                               )
 
                               for (i in 0 until 12) {
+
                                   val angle =
                                       Math.toRadians(
-                                          (i * 30 - 90).toDouble()
+                                          (
+                                              i * 30 -
+                                                  90
+                                          ).toDouble()
                                       )
 
                                   val p1 =
                                       Offset(
                                           center.x +
-                                              cos(angle)
-                                                  .toFloat() *
-                                              radius * 0.63f,
+                                              cos(
+                                                  angle
+                                              ).toFloat() *
+                                              radius *
+                                              0.63f,
 
                                           center.y +
-                                              sin(angle)
-                                                  .toFloat() *
-                                              radius * 0.63f
+                                              sin(
+                                                  angle
+                                              ).toFloat() *
+                                              radius *
+                                              0.63f
                                       )
 
                                   val p2 =
                                       Offset(
                                           center.x +
-                                              cos(angle)
-                                                  .toFloat() *
-                                              radius * 0.54f,
+                                              cos(
+                                                  angle
+                                              ).toFloat() *
+                                              radius *
+                                              0.54f,
 
                                           center.y +
-                                              sin(angle)
-                                                  .toFloat() *
-                                              radius * 0.54f
+                                              sin(
+                                                  angle
+                                              ).toFloat() *
+                                              radius *
+                                              0.54f
                                       )
 
                                   drawLine(
-                                      color = Color.White,
+                                      color =
+                                          Color.White,
                                       start = p1,
                                       end = p2,
                                       strokeWidth = 7f
@@ -963,8 +1026,12 @@ jobs:
                                   brush =
                                       Brush.radialGradient(
                                           listOf(
-                                              Color(0xFF062E3A),
-                                              Color(0xFF02080D)
+                                              Color(
+                                                  0xFF062E3A
+                                              ),
+                                              Color(
+                                                  0xFF02080D
+                                              )
                                           )
                                       ),
                                   radius =
@@ -983,7 +1050,9 @@ jobs:
 
                               drawCircle(
                                   color =
-                                      accent.copy(alpha = 0.22f),
+                                      accent.copy(
+                                          alpha = 0.22f
+                                      ),
                                   radius =
                                       radius * 0.77f,
                                   style =
@@ -999,8 +1068,12 @@ jobs:
                                   brush =
                                       Brush.radialGradient(
                                           listOf(
-                                              Color(0xFF3F3F46),
-                                              Color(0xFF09090B)
+                                              Color(
+                                                  0xFF3F3F46
+                                              ),
+                                              Color(
+                                                  0xFF09090B
+                                              )
                                           )
                                       ),
                                   radius =
@@ -1009,7 +1082,9 @@ jobs:
 
                               drawCircle(
                                   color =
-                                      Color(0xFF71717A),
+                                      Color(
+                                          0xFF71717A
+                                      ),
                                   radius =
                                       radius * 0.70f,
                                   style =
@@ -1020,7 +1095,9 @@ jobs:
 
                               drawCircle(
                                   color =
-                                      Color(0xFF27272A),
+                                      Color(
+                                          0xFF27272A
+                                      ),
                                   radius =
                                       radius * 0.60f
                               )
@@ -1032,9 +1109,15 @@ jobs:
                                   brush =
                                       Brush.radialGradient(
                                           listOf(
-                                              Color(0xFF12372F),
-                                              Color(0xFF0B1726),
-                                              Color(0xFF020409)
+                                              Color(
+                                                  0xFF12372F
+                                              ),
+                                              Color(
+                                                  0xFF0B1726
+                                              ),
+                                              Color(
+                                                  0xFF020409
+                                              )
                                           )
                                       ),
                                   radius =
@@ -1045,10 +1128,18 @@ jobs:
                                   brush =
                                       Brush.sweepGradient(
                                           listOf(
-                                              Color(0xFF00E5FF),
-                                              Color(0xFF00E676),
-                                              Color(0xFFFFAB00),
-                                              Color(0xFF00E5FF)
+                                              Color(
+                                                  0xFF00E5FF
+                                              ),
+                                              Color(
+                                                  0xFF00E676
+                                              ),
+                                              Color(
+                                                  0xFFFFAB00
+                                              ),
+                                              Color(
+                                                  0xFF00E5FF
+                                              )
                                           )
                                       ),
                                   radius =
@@ -1061,13 +1152,13 @@ jobs:
                           }
                       }
 
-                      // Analog hands
                       if (!face.isDigital) {
 
                           fun handEnd(
                               angle: Float,
                               length: Float
                           ): Offset {
+
                               val rad =
                                   Math.toRadians(
                                       angle.toDouble()
@@ -1093,7 +1184,8 @@ jobs:
                                       radius * 0.42f
                                   ),
                               strokeWidth = 13f,
-                              cap = StrokeCap.Round
+                              cap =
+                                  StrokeCap.Round
                           )
 
                           drawLine(
@@ -1105,7 +1197,8 @@ jobs:
                                       radius * 0.58f
                                   ),
                               strokeWidth = 9f,
-                              cap = StrokeCap.Round
+                              cap =
+                                  StrokeCap.Round
                           )
 
                           drawLine(
@@ -1117,7 +1210,8 @@ jobs:
                                       radius * 0.66f
                                   ),
                               strokeWidth = 4f,
-                              cap = StrokeCap.Round
+                              cap =
+                                  StrokeCap.Round
                           )
 
                           drawCircle(
@@ -1157,16 +1251,13 @@ jobs:
           }
           EOF
 
-          # ------------------------------------------------------------
-          # Widget Provider
-          # ------------------------------------------------------------
-
           cat > "$WIDGET_DIR/ClockWidgetProvider.kt" <<'EOF'
           package com.example.widget
 
           import android.app.PendingIntent
           import android.appwidget.AppWidgetManager
           import android.appwidget.AppWidgetProvider
+          import android.content.ComponentName
           import android.content.Context
           import android.content.Intent
           import android.graphics.Color
@@ -1186,11 +1277,11 @@ jobs:
                   manager: AppWidgetManager,
                   ids: IntArray
               ) {
-                  ids.forEach {
+                  ids.forEach { id ->
                       updateWidget(
                           context,
                           manager,
-                          it
+                          id
                       )
                   }
               }
@@ -1204,51 +1295,19 @@ jobs:
                       intent
                   )
 
-                  if (
-                      intent.action ==
-                          "CLOCK_NEXT"
-                  ) {
-                      changeFace(
-                          context,
-                          1
-                      )
-                  }
+                  when (intent.action) {
 
-                  if (
-                      intent.action ==
-                          "CLOCK_PREVIOUS"
-                  ) {
-                      changeFace(
-                          context,
-                          -1
-                      )
-                  }
-
-                  if (
-                      intent.action ==
-                          AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                  ) {
-                      val manager =
-                          AppWidgetManager.getInstance(
-                              context
-                          )
-
-                      val component =
-                          android.content.ComponentName(
+                      "CLOCK_NEXT" -> {
+                          changeFace(
                               context,
-                              ClockWidgetProvider::class.java
+                              1
                           )
+                      }
 
-                      val ids =
-                          manager.getAppWidgetIds(
-                              component
-                          )
-
-                      ids.forEach {
-                          updateWidget(
+                      "CLOCK_PREVIOUS" -> {
+                          changeFace(
                               context,
-                              manager,
-                              it
+                              -1
                           )
                       }
                   }
@@ -1282,39 +1341,50 @@ jobs:
                           ClockFaceType.OBSIDIAN_ANALOG
                       }
 
-                  val index =
+                  val currentIndex =
                       faces.indexOf(current)
 
-                  val nextIndex =
-                      (index + direction +
-                          faces.size) %
-                          faces.size
+                  val newIndex =
+                      (
+                          currentIndex +
+                              direction +
+                              faces.size
+                          ) % faces.size
 
                   prefs.edit()
                       .putString(
                           "selected_face",
-                          faces[nextIndex].name
+                          faces[newIndex].name
                       )
                       .apply()
 
+                  refreshAllWidgets(context)
+              }
+
+              private fun refreshAllWidgets(
+                  context: Context
+              ) {
                   val manager =
                       AppWidgetManager.getInstance(
                           context
                       )
 
                   val component =
-                      android.content.ComponentName(
+                      ComponentName(
                           context,
                           ClockWidgetProvider::class.java
                       )
 
-                  manager.getAppWidgetIds(
-                      component
-                  ).forEach {
+                  val ids =
+                      manager.getAppWidgetIds(
+                          component
+                      )
+
+                  ids.forEach { id ->
                       updateWidget(
                           context,
                           manager,
-                          it
+                          id
                       )
                   }
               }
@@ -1351,20 +1421,14 @@ jobs:
                           false
                       )
 
-                  val transparent =
-                      prefs.getBoolean(
-                          "transparent_background",
-                          true
-                      )
-
-                  val colorName =
+                  val accentName =
                       prefs.getString(
                           "digital_color",
                           "CYAN"
                       )
 
                   val accent =
-                      when (colorName) {
+                      when (accentName) {
                           "EMERALD" ->
                               Color.rgb(
                                   0,
@@ -1390,18 +1454,25 @@ jobs:
                   val now =
                       Calendar.getInstance()
 
-                  val hour =
+                  val rawHour =
                       if (is24) {
                           now.get(
                               Calendar.HOUR_OF_DAY
                           )
                       } else {
-                          val h =
-                              now.get(
-                                  Calendar.HOUR
-                              )
+                          now.get(
+                              Calendar.HOUR
+                          )
+                      }
 
-                          if (h == 0) 12 else h
+                  val hour =
+                      if (
+                          !is24 &&
+                          rawHour == 0
+                      ) {
+                          12
+                      } else {
+                          rawHour
                       }
 
                   val time =
@@ -1421,9 +1492,7 @@ jobs:
                       SimpleDateFormat(
                           "EEE, dd MMM",
                           Locale.getDefault()
-                      ).format(
-                          now.time
-                      )
+                      ).format(now.time)
 
                   val layout =
                       when (face) {
@@ -1450,6 +1519,11 @@ jobs:
                       )
 
                   views.setTextViewText(
+                      R.id.widget_face_name,
+                      face.title
+                  )
+
+                  views.setTextViewText(
                       R.id.widget_time,
                       time
                   )
@@ -1459,30 +1533,17 @@ jobs:
                       date
                   )
 
-                  views.setTextViewText(
-                      R.id.widget_face_name,
-                      face.title
+                  views.setTextColor(
+                      R.id.widget_time,
+                      if (face.isDigital)
+                          accent
+                      else
+                          Color.WHITE
                   )
 
-                  if (face.isDigital) {
-                      views.setTextColor(
-                          R.id.widget_time,
-                          accent
-                      )
-                  } else {
-                      views.setTextColor(
-                          R.id.widget_time,
-                          Color.WHITE
-                      )
-                  }
-
-                  if (transparent) {
-                      views.setInt(
-                          R.id.widget_root,
-                          "setBackgroundColor",
-                          Color.TRANSPARENT
-                      )
-                  }
+                  val flags =
+                      PendingIntent.FLAG_UPDATE_CURRENT or
+                          PendingIntent.FLAG_IMMUTABLE
 
                   val nextIntent =
                       Intent(
@@ -1500,15 +1561,17 @@ jobs:
                           action = "CLOCK_PREVIOUS"
                       }
 
-                  val flags =
-                      PendingIntent.FLAG_UPDATE_CURRENT or
-                          PendingIntent.FLAG_IMMUTABLE
+                  val openIntent =
+                      Intent(
+                          context,
+                          MainActivity::class.java
+                      )
 
                   views.setOnClickPendingIntent(
                       R.id.btn_next,
                       PendingIntent.getBroadcast(
                           context,
-                          2001,
+                          1001,
                           nextIntent,
                           flags
                       )
@@ -1518,7 +1581,7 @@ jobs:
                       R.id.btn_previous,
                       PendingIntent.getBroadcast(
                           context,
-                          2002,
+                          1002,
                           previousIntent,
                           flags
                       )
@@ -1528,11 +1591,8 @@ jobs:
                       R.id.widget_time,
                       PendingIntent.getActivity(
                           context,
-                          2003,
-                          Intent(
-                              context,
-                              MainActivity::class.java
-                          ),
+                          1003,
+                          openIntent,
                           flags
                       )
                   )
@@ -1545,23 +1605,20 @@ jobs:
           }
           EOF
 
-          # ------------------------------------------------------------
-          # Widget layouts
-          # ------------------------------------------------------------
-
           create_widget_layout() {
-            FILE="$1"
-            BG="$2"
+              FILE="$1"
+              BG="$2"
 
-            cat > "$BASE/res/layout/$FILE.xml" <<EOF
+              cat > "$BASE/res/layout/$FILE.xml" <<EOF
           <?xml version="1.0" encoding="utf-8"?>
-          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+          <LinearLayout
+              xmlns:android="http://schemas.android.com/apk/res/android"
               android:id="@+id/widget_root"
               android:layout_width="match_parent"
               android:layout_height="match_parent"
               android:orientation="vertical"
               android:gravity="center"
-              android:padding="12dp"
+              android:padding="10dp"
               android:background="@drawable/$BG">
 
               <TextView
@@ -1571,8 +1628,7 @@ jobs:
                   android:text="3D Clock"
                   android:textColor="#FFFFFFFF"
                   android:textSize="11sp"
-                  android:textStyle="bold"
-                  android:gravity="center"/>
+                  android:textStyle="bold"/>
 
               <TextView
                   android:id="@+id/widget_time"
@@ -1580,10 +1636,8 @@ jobs:
                   android:layout_height="wrap_content"
                   android:text="12:00:00"
                   android:textColor="#FFFFFFFF"
-                  android:textSize="28sp"
-                  android:textStyle="bold"
-                  android:gravity="center"
-                  android:fontFamily="sans"/>
+                  android:textSize="27sp"
+                  android:textStyle="bold"/>
 
               <TextView
                   android:id="@+id/widget_date"
@@ -1591,8 +1645,7 @@ jobs:
                   android:layout_height="wrap_content"
                   android:text="MON, 01 JAN"
                   android:textColor="#B8C7D9"
-                  android:textSize="9sp"
-                  android:gravity="center"/>
+                  android:textSize="9sp"/>
 
               <LinearLayout
                   android:layout_width="match_parent"
@@ -1603,26 +1656,20 @@ jobs:
                   <Button
                       android:id="@+id/btn_previous"
                       android:layout_width="0dp"
-                      android:layout_height="36dp"
+                      android:layout_height="34dp"
                       android:layout_weight="1"
-                      android:text="‹"
-                      android:textSize="20sp"
                       android:minWidth="0dp"
-                      android:padding="0dp"/>
-
-                  <Space
-                      android:layout_width="12dp"
-                      android:layout_height="1dp"/>
+                      android:text="‹"
+                      android:textSize="20sp"/>
 
                   <Button
                       android:id="@+id/btn_next"
                       android:layout_width="0dp"
-                      android:layout_height="36dp"
+                      android:layout_height="34dp"
                       android:layout_weight="1"
-                      android:text="›"
-                      android:textSize="20sp"
                       android:minWidth="0dp"
-                      android:padding="0dp"/>
+                      android:text="›"
+                      android:textSize="20sp"/>
 
               </LinearLayout>
 
@@ -1631,205 +1678,99 @@ jobs:
           }
 
           create_widget_layout \
-            "widget_obsidian" \
-            "widget_obsidian_bg"
+              "widget_obsidian" \
+              "widget_obsidian_bg"
 
           create_widget_layout \
-            "widget_chrome" \
-            "widget_chrome_bg"
+              "widget_chrome" \
+              "widget_chrome_bg"
 
           create_widget_layout \
-            "widget_glass_neon" \
-            "widget_glass_neon_bg"
+              "widget_glass_neon" \
+              "widget_glass_neon_bg"
 
           create_widget_layout \
-            "widget_sculpted" \
-            "widget_sculpted_bg"
+              "widget_sculpted" \
+              "widget_sculpted_bg"
 
           create_widget_layout \
-            "widget_aurora" \
-            "widget_aurora_bg"
-
-          # ------------------------------------------------------------
-          # 3D Widget backgrounds
-          # ------------------------------------------------------------
+              "widget_aurora" \
+              "widget_aurora_bg"
 
           cat > "$BASE/res/drawable/widget_obsidian_bg.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
-          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <item>
-                  <shape>
-                      <corners android:radius="28dp"/>
-                      <gradient
-                          android:angle="135"
-                          android:startColor="#26313F"
-                          android:centerColor="#080B10"
-                          android:endColor="#000000"/>
-                  </shape>
-              </item>
-
-              <item
-                  android:left="5dp"
-                  android:top="5dp"
-                  android:right="5dp"
-                  android:bottom="5dp">
-
-                  <shape>
-                      <corners android:radius="24dp"/>
-                      <solid android:color="#070A0F"/>
-                      <stroke
-                          android:width="2dp"
-                          android:color="#566273"/>
-                  </shape>
-
-              </item>
-
-          </layer-list>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <corners android:radius="28dp"/>
+              <gradient
+                  android:angle="135"
+                  android:startColor="#26313F"
+                  android:centerColor="#080B10"
+                  android:endColor="#000000"/>
+              <stroke
+                  android:width="2dp"
+                  android:color="#566273"/>
+          </shape>
           EOF
 
           cat > "$BASE/res/drawable/widget_chrome_bg.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
-          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <item>
-                  <shape>
-                      <corners android:radius="28dp"/>
-                      <gradient
-                          android:angle="135"
-                          android:startColor="#F1F5F9"
-                          android:centerColor="#64748B"
-                          android:endColor="#0F172A"/>
-                  </shape>
-              </item>
-
-              <item
-                  android:left="5dp"
-                  android:top="5dp"
-                  android:right="5dp"
-                  android:bottom="5dp">
-
-                  <shape>
-                      <corners android:radius="24dp"/>
-                      <gradient
-                          android:angle="135"
-                          android:startColor="#111827"
-                          android:endColor="#020617"/>
-                      <stroke
-                          android:width="2dp"
-                          android:color="#CBD5E1"/>
-                  </shape>
-
-              </item>
-
-          </layer-list>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <corners android:radius="28dp"/>
+              <gradient
+                  android:angle="135"
+                  android:startColor="#F1F5F9"
+                  android:centerColor="#64748B"
+                  android:endColor="#0F172A"/>
+              <stroke
+                  android:width="2dp"
+                  android:color="#CBD5E1"/>
+          </shape>
           EOF
 
           cat > "$BASE/res/drawable/widget_glass_neon_bg.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
-          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <item>
-                  <shape>
-                      <corners android:radius="28dp"/>
-                      <gradient
-                          android:angle="135"
-                          android:startColor="#083B4A"
-                          android:centerColor="#06131D"
-                          android:endColor="#010409"/>
-                  </shape>
-              </item>
-
-              <item
-                  android:left="5dp"
-                  android:top="5dp"
-                  android:right="5dp"
-                  android:bottom="5dp">
-
-                  <shape>
-                      <corners android:radius="24dp"/>
-                      <solid android:color="#031017"/>
-                      <stroke
-                          android:width="3dp"
-                          android:color="#00E5FF"/>
-                  </shape>
-
-              </item>
-
-          </layer-list>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <corners android:radius="28dp"/>
+              <gradient
+                  android:angle="135"
+                  android:startColor="#083B4A"
+                  android:centerColor="#06131D"
+                  android:endColor="#010409"/>
+              <stroke
+                  android:width="3dp"
+                  android:color="#00E5FF"/>
+          </shape>
           EOF
 
           cat > "$BASE/res/drawable/widget_sculpted_bg.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
-          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <item>
-                  <shape>
-                      <corners android:radius="28dp"/>
-                      <gradient
-                          android:angle="135"
-                          android:startColor="#52525B"
-                          android:centerColor="#18181B"
-                          android:endColor="#000000"/>
-                  </shape>
-              </item>
-
-              <item
-                  android:left="5dp"
-                  android:top="5dp"
-                  android:right="5dp"
-                  android:bottom="5dp">
-
-                  <shape>
-                      <corners android:radius="24dp"/>
-                      <solid android:color="#09090B"/>
-                      <stroke
-                          android:width="3dp"
-                          android:color="#71717A"/>
-                  </shape>
-
-              </item>
-
-          </layer-list>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <corners android:radius="28dp"/>
+              <gradient
+                  android:angle="135"
+                  android:startColor="#52525B"
+                  android:centerColor="#18181B"
+                  android:endColor="#000000"/>
+              <stroke
+                  android:width="3dp"
+                  android:color="#71717A"/>
+          </shape>
           EOF
 
           cat > "$BASE/res/drawable/widget_aurora_bg.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
-          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <item>
-                  <shape>
-                      <corners android:radius="28dp"/>
-                      <gradient
-                          android:angle="135"
-                          android:startColor="#064E3B"
-                          android:centerColor="#0F172A"
-                          android:endColor="#020617"/>
-                  </shape>
-              </item>
-
-              <item
-                  android:left="5dp"
-                  android:top="5dp"
-                  android:right="5dp"
-                  android:bottom="5dp">
-
-                  <shape>
-                      <corners android:radius="24dp"/>
-                      <solid android:color="#06151A"/>
-                      <stroke
-                          android:width="3dp"
-                          android:color="#00E676"/>
-                  </shape>
-
-              </item>
-
-          </layer-list>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <corners android:radius="28dp"/>
+              <gradient
+                  android:angle="135"
+                  android:startColor="#064E3B"
+                  android:centerColor="#0F172A"
+                  android:endColor="#020617"/>
+              <stroke
+                  android:width="3dp"
+                  android:color="#00E676"/>
+          </shape>
           EOF
-
-          # ------------------------------------------------------------
-          # Widget provider XML
-          # ------------------------------------------------------------
 
           cat > "$BASE/res/xml/clock_widget_info.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
@@ -1840,34 +1781,30 @@ jobs:
               android:updatePeriodMillis="60000"
               android:initialLayout="@layout/widget_obsidian"
               android:resizeMode="horizontal|vertical"
-              android:widgetCategory="home_screen"
-              android:description="@string/widget_description"/>
+              android:widgetCategory="home_screen"/>
           EOF
-
-          # ------------------------------------------------------------
-          # Strings
-          # ------------------------------------------------------------
 
           cat > "$BASE/res/values/strings.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-
               <string name="app_name">3D Clock</string>
-
-              <string name="widget_description">
-                  Modern 3D Clock Widget
-              </string>
-
           </resources>
           EOF
 
-          # ------------------------------------------------------------
-          # Manifest
-          # ------------------------------------------------------------
+          cat > "$BASE/res/values/themes.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style
+                  name="Theme.App"
+                  parent="android:style/Theme.Material.NoActionBar">
+                  <item name="android:fontFamily">sans</item>
+                  <item name="android:statusBarColor">#03050A</item>
+                  <item name="android:navigationBarColor">#03050A</item>
+              </style>
+          </resources>
+          EOF
 
-          MANIFEST="ClockApp_Full/app/src/main/AndroidManifest.xml"
-
-          cat > "$MANIFEST" <<'EOF'
+          cat > "ClockApp_Full/app/src/main/AndroidManifest.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -1882,8 +1819,10 @@ jobs:
                       android:exported="true">
 
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
+                          <action
+                              android:name="android.intent.action.MAIN"/>
+                          <category
+                              android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
 
                   </activity>
@@ -1893,7 +1832,8 @@ jobs:
                       android:exported="true">
 
                       <intent-filter>
-                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                          <action
+                              android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
                           <action android:name="CLOCK_NEXT"/>
                           <action android:name="CLOCK_PREVIOUS"/>
                       </intent-filter>
@@ -1909,49 +1849,21 @@ jobs:
           </manifest>
           EOF
 
-          # ------------------------------------------------------------
-          # Theme
-          # ------------------------------------------------------------
+          echo "3D Clock source system created."
 
-          cat > "$BASE/res/values/themes.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-
-              <style
-                  name="Theme.App"
-                  parent="android:style/Theme.Material.NoActionBar">
-
-                  <item name="android:fontFamily">sans</item>
-                  <item name="android:windowLightStatusBar">false</item>
-                  <item name="android:statusBarColor">#03050A</item>
-                  <item name="android:navigationBarColor">#03050A</item>
-
-              </style>
-
-          </resources>
-          EOF
-
-          echo ""
-          echo "=========================================="
-          echo "Modern 3D Clock system created successfully"
-          echo "=========================================="
-
-      - name: Verify project
+      - name: Verify Gradle project
         shell: bash
         run: |
           set -e
 
-          test -f "ClockApp_Full/app/src/main/java/com/example/MainActivity.kt"
-          test -f "ClockApp_Full/app/src/main/java/com/example/clock/ClockState.kt"
-          test -f "ClockApp_Full/app/src/main/java/com/example/clock/ClockViewModel.kt"
-          test -f "ClockApp_Full/app/src/main/java/com/example/widget/ClockWidgetProvider.kt"
+          test -f "ClockApp_Full/settings.gradle.kts"
+          test -f "ClockApp_Full/build.gradle.kts"
+          test -f "ClockApp_Full/app/build.gradle.kts"
 
-          echo "All main Kotlin files exist."
-
-      - name: Make Gradle executable
-        shell: bash
-        run: |
-          chmod +x ClockApp_Full/gradlew 2>/dev/null || true
+          echo "Gradle project verified."
+          echo ""
+          echo "Gradle version:"
+          gradle --version
 
       - name: Build Debug APK
         shell: bash
@@ -1959,17 +1871,16 @@ jobs:
         run: |
           set -e
 
-          if [ -f "./gradlew" ]; then
-            ./gradlew clean assembleDebug --stacktrace
-          else
-            echo "ERROR: gradlew not found."
-            exit 1
-          fi
+          echo "Starting Gradle build..."
+
+          gradle clean assembleDebug --stacktrace
 
       - name: Find APK
         shell: bash
         run: |
           set -e
+
+          echo "APK files:"
 
           find ClockApp_Full/app/build/outputs/apk \
             -type f \
