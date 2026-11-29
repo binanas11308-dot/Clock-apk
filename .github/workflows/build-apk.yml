@@ -42,8 +42,10 @@ jobs:
             fi
           fi
 
-          echo "Project structure:"
-          find ClockApp_Full -maxdepth 2 -type f | sort
+          if [ ! -d "ClockApp_Full" ]; then
+            echo "ERROR: ClockApp_Full not found."
+            exit 1
+          fi
 
           if [ ! -f "ClockApp_Full/settings.gradle.kts" ]; then
             echo "ERROR: settings.gradle.kts not found."
@@ -55,10 +57,28 @@ jobs:
             exit 1
           fi
 
+          if [ ! -f "ClockApp_Full/app/build.gradle.kts" ]; then
+            echo "ERROR: app/build.gradle.kts not found."
+            exit 1
+          fi
+
           if [ ! -d "ClockApp_Full/app" ]; then
             echo "ERROR: app folder not found."
             exit 1
           fi
+
+          echo "Project verified."
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
       - name: Fix JVM 17
         shell: bash
@@ -66,11 +86,6 @@ jobs:
           set -e
 
           GRADLE_FILE="ClockApp_Full/app/build.gradle.kts"
-
-          if [ ! -f "$GRADLE_FILE" ]; then
-            echo "ERROR: $GRADLE_FILE not found."
-            exit 1
-          fi
 
           python3 - "$GRADLE_FILE" <<'PY'
           import sys
@@ -81,7 +96,6 @@ jobs:
           with open(path, "r", encoding="utf-8") as f:
               s = f.read()
 
-          # Replace old Java 8 targets
           s = s.replace(
               "JavaVersion.VERSION_1_8",
               "JavaVersion.VERSION_17"
@@ -92,7 +106,6 @@ jobs:
               "JavaVersion.VERSION_17"
           )
 
-          # Replace old Kotlin JVM targets
           s = s.replace(
               'jvmTarget = "1.8"',
               'jvmTarget = "17"'
@@ -103,31 +116,37 @@ jobs:
               'jvmTarget = "17"'
           )
 
-          # Replace Java compatibility blocks
-          s = re.sub(
-              r'compileOptions\s*\{.*?\}',
-              '''compileOptions {
+          if "compileOptions" in s:
+              s = re.sub(
+                  r'compileOptions\s*\{[^{}]*\}',
+                  '''compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
               }''',
-              s,
-              flags=re.S
-          )
+                  s,
+                  flags=re.S
+              )
+          else:
+              android_pos = s.find("android {")
+              if android_pos >= 0:
+                  insert_pos = s.find("{", android_pos) + 1
+                  s = (
+                      s[:insert_pos]
+                      + '''
 
-          # Add/replace Kotlin compilerOptions when possible
-          if "compilerOptions" not in s:
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+          '''
+                      + s[insert_pos:]
+                  )
+
+          if "jvmToolchain(" not in s:
               s += '''
 
           kotlin {
               jvmToolchain(17)
-          }
-
-          tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-              compilerOptions {
-                  jvmTarget.set(
-                      org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
-                  )
-              }
           }
           '''
           else:
@@ -137,16 +156,27 @@ jobs:
                   s
               )
 
+          if "KotlinCompile" not in s:
+              s += '''
+
+          tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+              compilerOptions {
+                  jvmTarget.set(
+                      org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+                  )
+              }
+          }
+          '''
+
           with open(path, "w", encoding="utf-8") as f:
               f.write(s)
 
-          print("Java target: 17")
-          print("Kotlin target: 17")
-          print("JVM toolchain: 17")
+          print("Java target = 17")
+          print("Kotlin target = 17")
+          print("JVM toolchain = 17")
           PY
 
-          echo ""
-          echo "===== Final build.gradle.kts ====="
+          echo "===== build.gradle.kts ====="
           cat "$GRADLE_FILE"
 
       - name: Create modern 3D Clock system
@@ -157,14 +187,20 @@ jobs:
           BASE="ClockApp_Full/app/src/main"
           JAVA_DIR="$BASE/java/com/example"
           CLOCK_DIR="$JAVA_DIR/clock"
+          UI_DIR="$JAVA_DIR/ui"
           WIDGET_DIR="$JAVA_DIR/widget"
 
           mkdir -p "$CLOCK_DIR"
+          mkdir -p "$UI_DIR"
           mkdir -p "$WIDGET_DIR"
           mkdir -p "$BASE/res/layout"
           mkdir -p "$BASE/res/drawable"
           mkdir -p "$BASE/res/xml"
           mkdir -p "$BASE/res/values"
+
+          # -------------------------------------------------
+          # ClockState.kt
+          # -------------------------------------------------
 
           cat > "$CLOCK_DIR/ClockState.kt" <<'EOF'
           package com.example.clock
@@ -177,18 +213,22 @@ jobs:
                   "3D Obsidian",
                   false
               ),
+
               CHROME_ANALOG(
                   "3D Chrome",
                   false
               ),
+
               GLASS_NEON_DIGITAL(
                   "3D Glass Neon",
                   true
               ),
+
               SCULPTED_DIGITAL(
                   "3D Sculpted",
                   true
               ),
+
               AURORA_HYBRID(
                   "3D Aurora Hybrid",
                   false
@@ -203,10 +243,12 @@ jobs:
                   "Cyan",
                   0xFF00E5FF
               ),
+
               EMERALD(
                   "Emerald",
                   0xFF00E676
               ),
+
               AMBER(
                   "Amber",
                   0xFFFFAB00
@@ -225,12 +267,18 @@ jobs:
               val transparentBackground: Boolean = true,
 
               val hour: Int = 0,
+
               val minute: Int = 0,
+
               val second: Int = 0,
 
               val dateText: String = ""
           )
           EOF
+
+          # -------------------------------------------------
+          # ClockViewModel.kt
+          # -------------------------------------------------
 
           cat > "$CLOCK_DIR/ClockViewModel.kt" <<'EOF'
           package com.example.clock
@@ -258,13 +306,16 @@ jobs:
                   MutableStateFlow(
                       ClockUiState(
                           selectedFace = loadFace(),
+
                           is24HourFormat =
                               prefs.getBoolean(
                                   "is_24_hour",
                                   false
                               ),
+
                           digitalColor =
                               loadDigitalColor(),
+
                           transparentBackground =
                               prefs.getBoolean(
                                   "transparent_background",
@@ -280,9 +331,13 @@ jobs:
                   updateTime()
 
                   Thread {
-                      while (true) {
-                          updateTime()
-                          Thread.sleep(1000)
+                      while (!Thread.currentThread().isInterrupted) {
+                          try {
+                              Thread.sleep(1000)
+                              updateTime()
+                          } catch (_: InterruptedException) {
+                              break
+                          }
                       }
                   }.start()
               }
@@ -293,13 +348,19 @@ jobs:
                   _state.value =
                       _state.value.copy(
                           hour =
-                              now.get(Calendar.HOUR_OF_DAY),
+                              now.get(
+                                  Calendar.HOUR_OF_DAY
+                              ),
 
                           minute =
-                              now.get(Calendar.MINUTE),
+                              now.get(
+                                  Calendar.MINUTE
+                              ),
 
                           second =
-                              now.get(Calendar.SECOND),
+                              now.get(
+                                  Calendar.SECOND
+                              ),
 
                           dateText =
                               SimpleDateFormat(
@@ -397,7 +458,9 @@ jobs:
                       )
               }
 
-              fun set24Hour(enabled: Boolean) {
+              fun set24Hour(
+                  enabled: Boolean
+              ) {
                   prefs.edit()
                       .putBoolean(
                           "is_24_hour",
@@ -445,13 +508,57 @@ jobs:
           }
           EOF
 
+          # -------------------------------------------------
+          # MainActivity.kt
+          # -------------------------------------------------
+
           cat > "$JAVA_DIR/MainActivity.kt" <<'EOF'
           package com.example
 
           import android.os.Bundle
           import androidx.activity.ComponentActivity
           import androidx.activity.compose.setContent
+          import androidx.activity.enableEdgeToEdge
           import androidx.activity.viewModels
+          import androidx.compose.runtime.collectAsState
+          import androidx.compose.runtime.getValue
+          import com.example.clock.ClockViewModel
+          import com.example.ui.ClockScreen
+          import com.example.ui.theme.ClockTheme
+
+          class MainActivity : ComponentActivity() {
+
+              private val viewModel:
+                  ClockViewModel by viewModels()
+
+              override fun onCreate(
+                  savedInstanceState: Bundle?
+              ) {
+                  super.onCreate(
+                      savedInstanceState
+                  )
+
+                  enableEdgeToEdge()
+
+                  setContent {
+                      ClockTheme {
+                          val state by
+                              viewModel.state.collectAsState()
+
+                          ClockScreen(state)
+                      }
+                  }
+              }
+          }
+          EOF
+
+          # -------------------------------------------------
+          # ClockScreen.kt
+          # -------------------------------------------------
+
+          cat > "$UI_DIR/ClockScreen.kt" <<'EOF'
+          package com.example.ui
+
           import androidx.compose.foundation.Canvas
           import androidx.compose.foundation.background
           import androidx.compose.foundation.horizontalScroll
@@ -469,20 +576,12 @@ jobs:
           import androidx.compose.foundation.shape.RoundedCornerShape
           import androidx.compose.material3.Button
           import androidx.compose.material3.FilterChip
-          import androidx.compose.material3.MaterialTheme
-          import androidx.compose.material3.Scaffold
           import androidx.compose.material3.Switch
           import androidx.compose.material3.Text
-          import androidx.compose.material3.darkColorScheme
           import androidx.compose.runtime.Composable
-          import androidx.compose.runtime.collectAsState
-          import androidx.compose.runtime.getValue
-          import androidx.compose.runtime.mutableStateOf
-          import androidx.compose.runtime.remember
-          import androidx.compose.runtime.setValue
           import androidx.compose.ui.Alignment
           import androidx.compose.ui.Modifier
-          import androidx.compose.ui.clip
+          import androidx.compose.ui.draw.clip
           import androidx.compose.ui.geometry.Offset
           import androidx.compose.ui.graphics.Brush
           import androidx.compose.ui.graphics.Color
@@ -490,142 +589,101 @@ jobs:
           import androidx.compose.ui.graphics.drawscope.Stroke
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.unit.sp
-          import androidx.lifecycle.viewmodel.compose.viewModel
           import com.example.clock.ClockFaceType
           import com.example.clock.ClockUiState
           import com.example.clock.ClockViewModel
           import com.example.clock.DigitalAccentColor
-          import java.util.Locale
           import kotlin.math.cos
           import kotlin.math.sin
 
-          class MainActivity : ComponentActivity() {
-
-              override fun onCreate(
-                  savedInstanceState: Bundle?
-              ) {
-                  super.onCreate(savedInstanceState)
-
-                  setContent {
-                      MaterialTheme(
-                          colorScheme =
-                              darkColorScheme()
-                      ) {
-                          ClockApp()
-                      }
-                  }
-              }
-          }
-
           @Composable
-          fun ClockApp(
-              vm: ClockViewModel = viewModel()
+          fun ClockScreen(
+              state: ClockUiState,
+              modifier: Modifier = Modifier
           ) {
-              val state by vm.state.collectAsState()
+              val vm =
+                  androidx.lifecycle.viewmodel.compose
+                      .viewModel<ClockViewModel>()
 
-              var showSettings by remember {
-                  mutableStateOf(false)
-              }
+              Column(
+                  modifier =
+                      modifier
+                          .fillMaxSize()
+                          .background(
+                              Color(0xFF03050A)
+                          )
+                          .padding(16.dp),
 
-              Scaffold(
-                  containerColor =
-                      Color(0xFF03050A)
-              ) { padding ->
+                  horizontalAlignment =
+                      Alignment.CenterHorizontally
+              ) {
 
-                  Column(
+                  Text(
+                      text = "3D CLOCK",
+                      color = Color.White,
+                      fontSize = 26.sp
+                  )
+
+                  Text(
+                      text =
+                          state.selectedFace.title,
+                      color =
+                          Color.LightGray,
+                      fontSize = 14.sp
+                  )
+
+                  Spacer(
                       modifier =
-                          Modifier
-                              .fillMaxSize()
-                              .padding(padding)
-                              .padding(16.dp),
+                          Modifier.height(12.dp)
+                  )
 
-                      horizontalAlignment =
-                          Alignment.CenterHorizontally
+                  ClockPreview(
+                      state = state
+                  )
+
+                  Spacer(
+                      modifier =
+                          Modifier.height(14.dp)
+                  )
+
+                  Row(
+                      modifier =
+                          Modifier.fillMaxWidth(),
+                      horizontalArrangement =
+                          Arrangement.SpaceEvenly
                   ) {
-
-                      Text(
-                          text = "3D CLOCK",
-                          color = Color.White,
-                          fontSize = 26.sp
-                      )
-
-                      Text(
-                          text =
-                              state.selectedFace.title,
-                          color =
-                              Color.LightGray,
-                          fontSize = 14.sp
-                      )
-
-                      Spacer(
-                          modifier =
-                              Modifier.height(14.dp)
-                      )
-
-                      ClockPreview(
-                          state = state
-                      )
-
-                      Spacer(
-                          modifier =
-                              Modifier.height(16.dp)
-                      )
-
-                      Row(
-                          modifier =
-                              Modifier.fillMaxWidth(),
-                          horizontalArrangement =
-                              Arrangement.SpaceEvenly
-                      ) {
-
-                          Button(
-                              onClick = {
-                                  vm.previousFace()
-                              }
-                          ) {
-                              Text("‹ Previous")
-                          }
-
-                          Button(
-                              onClick = {
-                                  vm.nextFace()
-                              }
-                          ) {
-                              Text("Next ›")
-                          }
-                      }
-
-                      Spacer(
-                          modifier =
-                              Modifier.height(10.dp)
-                      )
 
                       Button(
                           onClick = {
-                              showSettings =
-                                  !showSettings
+                              vm.previousFace()
                           }
                       ) {
-                          Text(
-                              if (showSettings)
-                                  "Close Settings"
-                              else
-                                  "⚙ Settings"
-                          )
+                          Text("‹ Previous")
                       }
 
-                      if (showSettings) {
-                          SettingsPanel(
-                              state = state,
-                              vm = vm
-                          )
+                      Button(
+                          onClick = {
+                              vm.nextFace()
+                          }
+                      ) {
+                          Text("Next ›")
                       }
                   }
+
+                  Spacer(
+                      modifier =
+                          Modifier.height(8.dp)
+                  )
+
+                  SettingsPanel(
+                      state = state,
+                      vm = vm
+                  )
               }
           }
 
           @Composable
-          fun SettingsPanel(
+          private fun SettingsPanel(
               state: ClockUiState,
               vm: ClockViewModel
           ) {
@@ -633,25 +691,19 @@ jobs:
                   modifier =
                       Modifier
                           .fillMaxWidth()
-                          .padding(top = 12.dp)
                           .clip(
                               RoundedCornerShape(20.dp)
                           )
                           .background(
                               Color(0xFF10151E)
                           )
-                          .padding(16.dp)
+                          .padding(14.dp)
               ) {
 
                   Text(
-                      text = "Clock Settings",
+                      text = "⚙ Settings",
                       color = Color.White,
-                      fontSize = 20.sp
-                  )
-
-                  Spacer(
-                      modifier =
-                          Modifier.height(10.dp)
+                      fontSize = 19.sp
                   )
 
                   Row(
@@ -660,9 +712,9 @@ jobs:
                       verticalAlignment =
                           Alignment.CenterVertically
                   ) {
+
                       Text(
-                          text =
-                              "24 Hour Format",
+                          text = "24 Hour Format",
                           color = Color.White,
                           modifier =
                               Modifier.weight(1f)
@@ -671,6 +723,7 @@ jobs:
                       Switch(
                           checked =
                               state.is24HourFormat,
+
                           onCheckedChange = {
                               vm.set24Hour(it)
                           }
@@ -683,6 +736,7 @@ jobs:
                       verticalAlignment =
                           Alignment.CenterVertically
                   ) {
+
                       Text(
                           text =
                               "Transparent Widget",
@@ -694,6 +748,7 @@ jobs:
                       Switch(
                           checked =
                               state.transparentBackground,
+
                           onCheckedChange = {
                               vm.setTransparentBackground(
                                   it
@@ -702,14 +757,10 @@ jobs:
                       )
                   }
 
-                  Spacer(
-                      modifier =
-                          Modifier.height(8.dp)
-                  )
-
                   Text(
                       text = "Digital Accent",
-                      color = Color.White
+                      color = Color.White,
+                      fontSize = 14.sp
                   )
 
                   Row(
@@ -744,7 +795,7 @@ jobs:
 
                                   modifier =
                                       Modifier.padding(
-                                          end = 8.dp
+                                          end = 6.dp
                                       )
                               )
                           }
@@ -753,7 +804,7 @@ jobs:
           }
 
           @Composable
-          fun ClockPreview(
+          private fun ClockPreview(
               state: ClockUiState
           ) {
               val accent =
@@ -764,44 +815,40 @@ jobs:
               val face =
                   state.selectedFace
 
-              val hour =
+              val hour12 =
                   state.hour % 12
 
-              val minute =
-                  state.minute
-
-              val second =
-                  state.second
-
               val hourAngle =
-                  ((hour +
-                      minute / 60f) * 30f) -
-                      90f
+                  (
+                      hour12 +
+                          state.minute / 60f
+                      ) * 30f - 90f
 
               val minuteAngle =
-                  (minute * 6f) - 90f
+                  state.minute * 6f - 90f
 
               val secondAngle =
-                  (second * 6f) - 90f
+                  state.second * 6f - 90f
 
               val time =
                   if (state.is24HourFormat) {
+
                       String.format(
-                          Locale.getDefault(),
                           "%02d:%02d:%02d",
                           state.hour,
                           state.minute,
                           state.second
                       )
+
                   } else {
+
                       val h =
-                          if (hour == 0)
+                          if (hour12 == 0)
                               12
                           else
-                              hour
+                              hour12
 
                       String.format(
-                          Locale.getDefault(),
                           "%02d:%02d:%02d",
                           h,
                           state.minute,
@@ -891,8 +938,7 @@ jobs:
                                   val angle =
                                       Math.toRadians(
                                           (
-                                              i * 6 -
-                                                  90
+                                              i * 6 - 90
                                           ).toDouble()
                                       )
 
@@ -903,7 +949,7 @@ jobs:
                                       if (
                                           i % 5 == 0
                                       ) {
-                                          radius * 0.68f
+                                          radius * 0.67f
                                       } else {
                                           radius * 0.72f
                                       }
@@ -1008,8 +1054,7 @@ jobs:
                                   val angle =
                                       Math.toRadians(
                                           (
-                                              i * 30 -
-                                                  90
+                                              i * 30 - 90
                                           ).toDouble()
                                       )
 
@@ -1203,11 +1248,15 @@ jobs:
 
                               return Offset(
                                   center.x +
-                                      cos(rad).toFloat() *
+                                      cos(
+                                          rad
+                                      ).toFloat() *
                                       length,
 
                                   center.y +
-                                      sin(rad).toFloat() *
+                                      sin(
+                                          rad
+                                      ).toFloat() *
                                       length
                               )
                           }
@@ -1287,6 +1336,10 @@ jobs:
               }
           }
           EOF
+
+          # -------------------------------------------------
+          # ClockWidgetProvider.kt
+          # -------------------------------------------------
 
           cat > "$WIDGET_DIR/ClockWidgetProvider.kt" <<'EOF'
           package com.example.widget
@@ -1395,7 +1448,9 @@ jobs:
                       )
                       .apply()
 
-                  refreshAllWidgets(context)
+                  refreshAllWidgets(
+                      context
+                  )
               }
 
               private fun refreshAllWidgets(
@@ -1466,6 +1521,7 @@ jobs:
 
                   val accent =
                       when (accentName) {
+
                           "EMERALD" ->
                               Color.rgb(
                                   0,
@@ -1533,6 +1589,7 @@ jobs:
 
                   val layout =
                       when (face) {
+
                           ClockFaceType.OBSIDIAN_ANALOG ->
                               R.layout.widget_obsidian
 
@@ -1642,6 +1699,77 @@ jobs:
           }
           EOF
 
+          # -------------------------------------------------
+          # BootCompletedReceiver.kt
+          # -------------------------------------------------
+
+          cat > "$WIDGET_DIR/BootCompletedReceiver.kt" <<'EOF'
+          package com.example.widget
+
+          import android.appwidget.AppWidgetManager
+          import android.content.BroadcastReceiver
+          import android.content.ComponentName
+          import android.content.Context
+          import android.content.Intent
+
+          class BootCompletedReceiver :
+              BroadcastReceiver() {
+
+              override fun onReceive(
+                  context: Context,
+                  intent: Intent
+              ) {
+                  if (
+                      intent.action !=
+                          Intent.ACTION_BOOT_COMPLETED
+                  ) {
+                      return
+                  }
+
+                  val manager =
+                      AppWidgetManager.getInstance(
+                          context
+                      )
+
+                  val provider =
+                      ComponentName(
+                          context,
+                          ClockWidgetProvider::class.java
+                      )
+
+                  val ids =
+                      manager.getAppWidgetIds(
+                          provider
+                      )
+
+                  if (ids.isNotEmpty()) {
+
+                      val updateIntent =
+                          Intent(
+                              AppWidgetManager
+                                  .ACTION_APPWIDGET_UPDATE
+                          ).apply {
+                              component = provider
+
+                              putExtra(
+                                  AppWidgetManager
+                                      .EXTRA_APPWIDGET_IDS,
+                                  ids
+                              )
+                          }
+
+                      context.sendBroadcast(
+                          updateIntent
+                      )
+                  }
+              }
+          }
+          EOF
+
+          # -------------------------------------------------
+          # Widget layouts
+          # -------------------------------------------------
+
           create_widget_layout() {
               FILE="$1"
               BG="$2"
@@ -1734,6 +1862,10 @@ jobs:
               "widget_aurora" \
               "widget_aurora_bg"
 
+          # -------------------------------------------------
+          # Widget backgrounds
+          # -------------------------------------------------
+
           cat > "$BASE/res/drawable/widget_obsidian_bg.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android">
@@ -1809,6 +1941,10 @@ jobs:
           </shape>
           EOF
 
+          # -------------------------------------------------
+          # Widget info
+          # -------------------------------------------------
+
           cat > "$BASE/res/xml/clock_widget_info.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <appwidget-provider
@@ -1821,6 +1957,10 @@ jobs:
               android:widgetCategory="home_screen"/>
           EOF
 
+          # -------------------------------------------------
+          # Strings
+          # -------------------------------------------------
+
           cat > "$BASE/res/values/strings.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
@@ -1828,22 +1968,39 @@ jobs:
           </resources>
           EOF
 
+          # -------------------------------------------------
+          # Theme
+          # -------------------------------------------------
+
           cat > "$BASE/res/values/themes.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
+
               <style
                   name="Theme.App"
                   parent="android:style/Theme.Material.NoActionBar">
+
                   <item name="android:fontFamily">sans</item>
                   <item name="android:statusBarColor">#03050A</item>
                   <item name="android:navigationBarColor">#03050A</item>
+
               </style>
+
           </resources>
           EOF
 
+          # -------------------------------------------------
+          # AndroidManifest.xml
+          # -------------------------------------------------
+
           cat > "ClockApp_Full/app/src/main/AndroidManifest.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+          <manifest
+              xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission
+                  android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
               <application
                   android:allowBackup="true"
@@ -1856,10 +2013,13 @@ jobs:
                       android:exported="true">
 
                       <intent-filter>
+
                           <action
                               android:name="android.intent.action.MAIN"/>
+
                           <category
                               android:name="android.intent.category.LAUNCHER"/>
+
                       </intent-filter>
 
                   </activity>
@@ -1869,10 +2029,16 @@ jobs:
                       android:exported="true">
 
                       <intent-filter>
+
                           <action
                               android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
-                          <action android:name="CLOCK_NEXT"/>
-                          <action android:name="CLOCK_PREVIOUS"/>
+
+                          <action
+                              android:name="CLOCK_NEXT"/>
+
+                          <action
+                              android:name="CLOCK_PREVIOUS"/>
+
                       </intent-filter>
 
                       <meta-data
@@ -1881,12 +2047,31 @@ jobs:
 
                   </receiver>
 
+                  <receiver
+                      android:name=".widget.BootCompletedReceiver"
+                      android:enabled="true"
+                      android:exported="false">
+
+                      <intent-filter>
+
+                          <action
+                              android:name="android.intent.action.BOOT_COMPLETED"/>
+
+                      </intent-filter>
+
+                  </receiver>
+
               </application>
 
           </manifest>
           EOF
 
-          echo "3D Clock source system created."
+          echo ""
+          echo "===== Clock source files ====="
+          find "$JAVA_DIR" -type f | sort
+
+          echo ""
+          echo "3D Clock system created successfully."
 
       - name: Verify Gradle project
         shell: bash
@@ -1897,7 +2082,15 @@ jobs:
           test -f "ClockApp_Full/build.gradle.kts"
           test -f "ClockApp_Full/app/build.gradle.kts"
 
-          echo "Gradle project verified."
+          test -f "ClockApp_Full/app/src/main/java/com/example/MainActivity.kt"
+          test -f "ClockApp_Full/app/src/main/java/com/example/ui/ClockScreen.kt"
+          test -f "ClockApp_Full/app/src/main/java/com/example/clock/ClockState.kt"
+          test -f "ClockApp_Full/app/src/main/java/com/example/clock/ClockViewModel.kt"
+          test -f "ClockApp_Full/app/src/main/java/com/example/widget/ClockWidgetProvider.kt"
+          test -f "ClockApp_Full/app/src/main/java/com/example/widget/BootCompletedReceiver.kt"
+
+          echo "All required source files verified."
+
           echo ""
           echo "Gradle version:"
           gradle --version
@@ -1917,6 +2110,7 @@ jobs:
         run: |
           set -e
 
+          echo ""
           echo "APK files:"
 
           find ClockApp_Full/app/build/outputs/apk \
