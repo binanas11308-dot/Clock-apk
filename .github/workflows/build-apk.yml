@@ -654,20 +654,24 @@ jobs:
           @Composable
           fun ClockPreview(
               state:
-com.example.clock.ClockUiState
+              com.example.clock.ClockUiState
           ) {
-             val accent = 
-Color(state.digitalColor.argb)
-             val face = 
-state.selectedFace
+              val accent = Color(state.digitalColor.argb)
+              val face = state.selectedFace
 
-              val time = 
-formatTime(
-                 state.hour,
-                 state.minute,
-state.is24HourFormat
+              val time = formatTime(
+                  state.hour,
+                  state.minute,
+                  state.is24HourFormat
               )
 
+              Box(
+                  modifier = Modifier
+                      .size(300.dp)
+                      .clip(RoundedCornerShape(36.dp))
+                      .background(Color(0xFF05070B)),
+                  contentAlignment = Alignment.Center
+              ) {
          Box(
               modifier = Modifier
                    .size(300.dp)
